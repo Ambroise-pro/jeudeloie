@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Jeu de l'Oie - Tir Laser</title>
+    <script src="eps-sdk.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Inclure Firebase Compatibility pour simplifier le code -->
     <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-app-compat.js"></script>
@@ -252,6 +253,7 @@
             unsubscribeFromGame = gameDocRef.onSnapshot(doc => {
                 if (doc.exists) {
                     gameData = doc.data();
+                    epsAutoSendIfFinished();
                     
                     const myTeam = gameData.teams.find(t => t.id === userId);
                     if (myTeam && myTeam.penaltyMessage) {
@@ -294,6 +296,59 @@
             });
         };
 
+        // ===== Intégration EPS Manager (inactive hors du carnet de bord) =====
+        const EPS = () => (window.EPSManager && window.EPSManager.available()) ? window.EPSManager : null;
+        const escapeHtml = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+        // Élèves proposés : ceux de la classe qui ne sont pas absents à l'appel du jour.
+        const epsRosterFor = (classId) => {
+            const eps = EPS(); if (!eps || !classId) return null;
+            const all = eps.students(classId);
+            const present = all.filter(st => st.attendance !== 'Absent');
+            const count = {};
+            present.forEach(st => { const k = (st.first || '').toLowerCase(); count[k] = (count[k] || 0) + 1; });
+            return {
+                classId,
+                className: (eps.classById(classId) || {}).name || '',
+                absent: all.length - present.length,
+                students: present.map(st => ({ id: st.id, name: count[(st.first || '').toLowerCase()] > 1 ? `${st.first} ${(st.last || '').charAt(0)}.` : st.first }))
+            };
+        };
+        const epsSelectedClassId = () => {
+            const sel = document.getElementById('eps-class-select');
+            if (sel && sel.value) return sel.value;
+            const f = EPS() && EPS().focus();
+            return f && f.classId || '';
+        };
+        // Envoie le classement vers le carnet (clés stables : renvoyer met à jour sans doublon).
+        const epsSendResults = (final) => {
+            const eps = EPS();
+            if (!eps || !gameData || gameData.teacherId !== userId || !gameData.eps) return 0;
+            const boardSize = gameData.boardSize || 64;
+            const teams = (gameData.teams || []).slice().sort((a, b) => (b.position - a.position) || ((b.laserTotalHits || 0) - (a.laserTotalHits || 0)));
+            const date = gameData.eps.date || eps.today();
+            let n = 0;
+            teams.forEach((team, i) => {
+                const rank = i + 1;
+                const hits = team.laserTotalHits || 0, miss = team.laserTotalMisses || 0;
+                const rate = hits + miss > 0 ? Math.round(hits / (hits + miss) * 100) : null;
+                const value = `${rank}${rank === 1 ? 'er' : 'e'} sur ${teams.length} · case ${Math.min(team.position, boardSize)}/${boardSize}` + (rate !== null ? ` · ${hits}/${hits + miss} LEDs (${rate} %)` : '') + (final ? '' : ' · en cours');
+                team.members.forEach(m => {
+                    if (!m.studentId) return;
+                    try { eps.result({ key: `oie:${gameId}:${m.studentId}`, studentId: m.studentId, label: `Jeu de l'oie laser · équipe ${team.name}`, value, unit: '', date }); n++; } catch (e) { console.error(e); }
+                });
+            });
+            if (n && gameData.eps.classId) {
+                try { eps.summary({ key: `oie:${gameId}:resume`, classId: gameData.eps.classId, text: `Jeu de l'oie laser : ${teams.length} équipes. ${teams[0] ? 'Vainqueur : ' + teams[0].name + '.' : ''}${final ? '' : ' (partie non terminée)'}`, date }); } catch (e) { console.error(e); }
+            }
+            return n;
+        };
+        let epsAutoSent = false;
+        const epsAutoSendIfFinished = () => {
+            if (epsAutoSent || !EPS() || !gameData || gameData.teacherId !== userId || !gameData.eps) return;
+            const boardSize = gameData.boardSize || 64;
+            if ((gameData.teams || []).some(t => t.position >= boardSize)) { epsAutoSent = true; epsSendResults(true); }
+        };
+
         // Logique du jeu
         const createGame = async () => {
             const boardSize = parseInt(document.getElementById('board-size-select').value, 10);
@@ -308,6 +363,12 @@
                 teacherId: userId,
                 history: [],
             };
+            const roster = epsRosterFor(epsSelectedClassId());
+            if (roster) {
+                const f = EPS().focusSession && EPS().focusSession();
+                newGameData.roster = roster.students;
+                newGameData.eps = { classId: roster.classId, className: roster.className, absent: roster.absent, date: (f && f.date) || EPS().today() };
+            }
             try {
                 await gameDocRef.set(newGameData);
                 gameId = newGameId;
@@ -342,8 +403,17 @@
         };
 
         const createTeam = async () => {
-            const player1Name = document.getElementById('player1-name-input').value.trim();
-            const player2Name = document.getElementById('player2-name-input').value.trim();
+            let player1Name, player2Name, player1Id = null, player2Id = null;
+            if (gameData && gameData.roster) {
+                player1Id = document.getElementById('player1-select').value;
+                player2Id = document.getElementById('player2-select').value;
+                const byId = id => (gameData.roster.find(r => r.id === id) || {}).name || '';
+                player1Name = byId(player1Id); player2Name = byId(player2Id);
+                if (player1Id && player1Id === player2Id) { showMessage("Choisissez deux élèves différents."); return; }
+            } else {
+                player1Name = document.getElementById('player1-name-input').value.trim();
+                player2Name = document.getElementById('player2-name-input').value.trim();
+            }
 
             if (!player1Name || !player2Name) {
                 showMessage("Veuillez remplir tous les champs.");
@@ -365,14 +435,19 @@
                         return;
                     }
 
+                    const takenIds = new Set((doc.data().teams || []).flatMap(t => t.members.map(m => m.studentId)).filter(Boolean));
+                    if ([player1Id, player2Id].some(id => id && takenIds.has(id))) {
+                        showMessage("Un de ces élèves est déjà dans une équipe. Choisissez à nouveau.");
+                        return;
+                    }
                     const newTeam = {
                         id: userId,
                         name: teamName,
                         position: 1,
                         selectedPlayerIndex: 0,
                         members: [
-                            { name: player1Name, scores: [], hasSacrificed: false, totalPoints: 0, arrowsShot: 0 },
-                            { name: player2Name, scores: [], hasSacrificed: false, totalPoints: 0, arrowsShot: 0 }
+                            { name: player1Name, studentId: player1Id, scores: [], hasSacrificed: false, totalPoints: 0, arrowsShot: 0 },
+                            { name: player2Name, studentId: player2Id, scores: [], hasSacrificed: false, totalPoints: 0, arrowsShot: 0 }
                         ],
                         penaltyMessage: null,
                         pendingPenalty: null,
@@ -753,6 +828,12 @@
                                         <option value="89">Grand (89 cases)</option>
                                     </select>
                                 </div>
+                                ${EPS() ? `<div>
+                                    <label for="eps-class-select" class="block text-sm font-medium text-stone-700 mb-1">Classe (élèves absents exclus) :</label>
+                                    <select id="eps-class-select" class="mt-1 block w-full rounded-md border-stone-300 shadow-sm p-2 border">
+                                        ${EPS().classes().map(c => `<option value="${escapeHtml(c.id)}" ${(EPS().focus() || {}).classId === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}
+                                    </select>
+                                </div>` : ''}
                                 <button id="create-game-btn" class="bg-green-700 hover:bg-green-600 text-white font-bold py-3 px-6 rounded-lg shadow-xl transition-all transform hover:scale-105 w-full">
                                     Créer une nouvelle partie
                                 </button>
@@ -787,6 +868,7 @@
                                 </div>
                                 <div class="bg-white p-6 rounded-xl shadow-lg w-full mb-6">
                                     <h3 class="text-2xl font-bold mb-4">Équipes connectées (${gameData.teams.length})</h3>
+                                    ${gameData.eps ? `<p class="text-sm text-stone-600 mb-3">Classe ${escapeHtml(gameData.eps.className)} : ${(gameData.roster || []).length} élèves proposés, ${gameData.eps.absent} absent(s) non proposé(s).</p>` : ''}
                                     <ul id="teams-list" class="list-disc list-inside space-y-1"></ul>
                                 </div>
                                 <button id="start-game-btn" class="mt-6 bg-amber-700 hover:bg-amber-600 text-white font-bold py-3 px-6 rounded-lg shadow-xl transition-all transform hover:scale-105 w-full">
@@ -829,6 +911,7 @@
                                     <h3 class="text-2xl font-bold mb-2 text-center">Statistiques des Équipes</h3>
                                     <ul id="game-teams-list" class="flex flex-wrap justify-center gap-4"></ul>
                                 </div>
+                                ${gameData && gameData.eps ? `<button id="eps-send-btn" class="mb-2 bg-green-700 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg shadow-md w-full">Envoyer le classement au carnet de bord</button>` : ''}
                                 <button id="tutorial-btn" class="mt-4 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg shadow-md w-full">
                                     📜 Afficher le Tutoriel
                                 </button>
@@ -840,6 +923,8 @@
                         document.getElementById('tutorial-modal').classList.remove('hidden');
                     };
                     document.getElementById('show-names-checkbox').addEventListener('change', () => renderGameBoard(gameData.board, gameData.teams));
+                    const epsBtn = document.getElementById('eps-send-btn');
+                    if (epsBtn) epsBtn.onclick = () => { const n = epsSendResults((gameData.teams || []).some(t => t.position >= (gameData.boardSize || 64))); showMessage(n ? `Classement envoyé au carnet de bord (${n} élèves).` : 'Aucun résultat à envoyer.'); };
                     renderGameTeams(teacherTeams);
                     renderGameBoard(teacherBoard, teacherTeams);
                     break;
@@ -920,8 +1005,10 @@
                             <h2 class="text-3xl font-bold mb-4 text-amber-700">Créer une Équipe</h2>
                             <div class="bg-white p-6 rounded-xl shadow-lg w-full max-w-sm">
                                 <p class="text-center text-lg mb-4">ID de la partie : <span class="font-mono font-bold">${gameId}</span></p>
+                                ${gameData && gameData.roster ? (() => { const taken = new Set((gameData.teams || []).flatMap(t => t.members.map(m => m.studentId))); const opts = '<option value="">— Choisir —</option>' + gameData.roster.filter(r => !taken.has(r.id)).map(r => `<option value="${escapeHtml(r.id)}">${escapeHtml(r.name)}</option>`).join(''); return ['1','2'].map(n => `<select id="player${n}-select" class="w-full p-3 mb-4 border border-stone-300 rounded-lg bg-white"><option value="">Joueur ${n}</option>${opts.replace('<option value="">— Choisir —</option>','')}</select>`).join(''); })() : `
                                 <input id="player1-name-input" type="text" placeholder="Prénom du joueur 1" class="w-full p-3 mb-4 border border-stone-300 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none">
                                 <input id="player2-name-input" type="text" placeholder="Prénom du joueur 2" class="w-full p-3 mb-4 border border-stone-300 rounded-lg focus:ring-2 focus:ring-amber-500 outline-none">
+                                `}
                                 <button id="create-team-btn" class="w-full bg-stone-700 hover:bg-stone-600 text-white font-bold py-3 px-6 rounded-lg shadow-xl transition-all transform hover:scale-105">
                                     Créer l'Équipe
                                 </button>
