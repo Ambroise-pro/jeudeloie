@@ -157,7 +157,7 @@
 
 
     <script type="module">
-        import { renderBoard3D, themeOptionsHtml, getSacrifice } from './board3d.js';
+        import { renderBoard3D, themeOptionsHtml, getSacrifice, applyAppTheme } from './board3d.js';
 
         // Configuration de l'application
         const APP_ID = 'default-app-id';
@@ -913,6 +913,8 @@
 
         // Rendu des vues
         const renderPage = () => {
+            // Toute l'interface prend le style du plateau choisi
+            applyAppTheme(currentPage === 'home' ? ((document.getElementById('home-theme-select') || {}).value || DEFAULT_THEME) : currentTheme());
             appDiv.innerHTML = '';
             let pageContent = '';
 
@@ -951,6 +953,12 @@
                     `;
                     appDiv.innerHTML = pageContent;
                     document.getElementById('create-game-btn').onclick = createGame;
+                    const homeTheme = document.getElementById('home-theme-select');
+                    if (homeTheme) {
+                        if (window.__homeTheme) homeTheme.value = window.__homeTheme;
+                        applyAppTheme(homeTheme.value);
+                        homeTheme.onchange = () => { window.__homeTheme = homeTheme.value; applyAppTheme(homeTheme.value); };
+                    }
                     break;
                 case 'teacherSetup':
                     const gameUrl = `${window.location.origin}${window.location.pathname}#game_id=${gameId}${keyString ? `&k=${keyString}` : ''}`;

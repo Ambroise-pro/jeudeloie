@@ -1847,3 +1847,96 @@ export const themeOptionsHtml = (selected) =>
 
 // Pénalités de sacrifice propres au thème (null = pénalités classiques).
 export const getSacrifice = (themeId) => (THEMES[themeId] && THEMES[themeId].sacrifice) || null;
+
+// ===================== Style de l'application assorti au plateau =====================
+// Chaque style de plateau a sa palette d'interface : fond, panneaux, couleurs, polices, boutons.
+const UI = {
+    bois: { bg: 'linear-gradient(180deg,#a9d6f5 0%,#eaf4fb 55%,#d9c3a0 100%)', panel: 'rgba(255,250,240,0.94)', panel2: '#f3e6cf', text: '#3b2a1a', muted: '#7a5f45', accent: '#8a5a2b', accentText: '#fff8ec', border: '#c9a878', head: 'Lora', body: 'Nunito', radius: '14px' },
+    vice: { bg: 'linear-gradient(180deg,#1b0b3a 0%,#5b1a8c 35%,#e0407e 70%,#ff8a3d 100%)', panel: 'rgba(28,12,52,0.88)', panel2: 'rgba(255,255,255,0.1)', text: '#ffe9f4', muted: '#f3b6d8', accent: '#ff2fb3', accentText: '#ffffff', border: '#2ff3ff', head: 'Bungee', body: 'Rubik', radius: '10px', glow: '#ff2fb3', dark: true },
+    stade: { bg: 'repeating-linear-gradient(90deg,#3f8f3a 0 60px,#4b9e45 60px 120px)', panel: 'rgba(255,255,255,0.95)', panel2: '#eef3f8', text: '#16233a', muted: '#4a5a72', accent: '#2b5fb3', accentText: '#ffffff', border: '#c1443a', head: 'Oswald', body: 'Nunito', radius: '6px' },
+    espace: { bg: 'radial-gradient(2px 2px at 20% 30%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 70% 20%,#fff 50%,transparent 51%),radial-gradient(1px 1px at 40% 80%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 85% 65%,#cfd8ff 50%,transparent 51%),linear-gradient(180deg,#02010a,#1b1145)', bgSize: '220px 220px,300px 300px,180px 180px,260px 260px,100% 100%', panel: 'rgba(18,16,48,0.88)', panel2: 'rgba(255,255,255,0.08)', text: '#e6ecff', muted: '#a9b4e8', accent: '#00e5ff', accentText: '#02010a', border: '#8a5cff', head: 'Orbitron', body: 'Exo 2', radius: '12px', glow: '#00e5ff', dark: true },
+    hiver: { bg: 'radial-gradient(3px 3px at 15% 20%,#fff 50%,transparent 51%),radial-gradient(2px 2px at 60% 40%,#fff 50%,transparent 51%),radial-gradient(2.5px 2.5px at 80% 75%,#fff 50%,transparent 51%),linear-gradient(180deg,#7f9fbf,#eef3f8)', bgSize: '160px 160px,210px 210px,190px 190px,100% 100%', panel: 'rgba(255,255,255,0.92)', panel2: '#e8f2fb', text: '#1d3550', muted: '#56708c', accent: '#2f7fc1', accentText: '#ffffff', border: '#b9d4ec', head: 'Fredoka', body: 'Nunito', radius: '18px' },
+    desert: { bg: 'linear-gradient(180deg,#3f8fd8 0%,#a8d0ee 45%,#f7dca8 70%,#e8c48a 100%)', panel: 'rgba(253,244,225,0.95)', panel2: '#f4e2bd', text: '#4a3214', muted: '#86633a', accent: '#b8862e', accentText: '#fffaf0', border: '#d6b47a', head: 'Cinzel', body: 'Nunito', radius: '6px' },
+    ocean: { bg: 'radial-gradient(circle at 20% 80%,rgba(255,255,255,0.18) 0 6px,transparent 7px),radial-gradient(circle at 70% 60%,rgba(255,255,255,0.15) 0 4px,transparent 5px),linear-gradient(180deg,#5cc8e8,#1a7fb0 50%,#03304f)', bgSize: '140px 140px,90px 90px,100% 100%', panel: 'rgba(230,250,255,0.92)', panel2: '#d2f1f8', text: '#073a52', muted: '#2f6a84', accent: '#ff7f6f', accentText: '#ffffff', border: '#7cd6ff', head: 'Baloo 2', body: 'Nunito', radius: '20px' },
+    halloween: { bg: 'linear-gradient(180deg,#0d0617 0%,#3b1648 50%,#a2361f 85%,#ff8a2a 100%)', panel: 'rgba(26,14,32,0.9)', panel2: 'rgba(255,255,255,0.08)', text: '#ffe6cc', muted: '#d9a6ff', accent: '#ff7a1a', accentText: '#1a0a00', border: '#9b5cff', head: 'Creepster', body: 'Nunito', radius: '10px', glow: '#ff7a1a', dark: true },
+    cyber: { bg: 'linear-gradient(rgba(0,229,255,0.12) 1px,transparent 1px),linear-gradient(90deg,rgba(0,229,255,0.12) 1px,transparent 1px),linear-gradient(180deg,#000,#14002e 60%,#3a0066)', bgSize: '40px 40px,40px 40px,100% 100%', panel: 'rgba(8,4,20,0.9)', panel2: 'rgba(0,229,255,0.08)', text: '#e6fbff', muted: '#9fd8ff', accent: '#00e5ff', accentText: '#000000', border: '#ff2fb3', head: 'Audiowide', body: 'Exo 2', radius: '4px', glow: '#00e5ff', dark: true },
+    bonbons: { bg: 'radial-gradient(circle at 25% 25%,rgba(255,255,255,0.6) 0 8px,transparent 9px),radial-gradient(circle at 75% 75%,rgba(255,111,181,0.25) 0 10px,transparent 11px),linear-gradient(180deg,#c9b8ff,#ffc9ec 55%,#fff0f8)', bgSize: '80px 80px,110px 110px,100% 100%', panel: 'rgba(255,250,253,0.94)', panel2: '#ffe4f3', text: '#5a2350', muted: '#9a5a8a', accent: '#ff5ca8', accentText: '#ffffff', border: '#ffb3dc', head: 'Chewy', body: 'Nunito', radius: '26px' },
+    kart: { bg: 'repeating-conic-gradient(#ffffff 0 25%,#e8edf2 0 50%) 0 0/48px 48px,linear-gradient(180deg,#2f8fff,#d6f0ff)', bgBlend: true, panel: 'rgba(255,255,255,0.95)', panel2: '#fff4c2', text: '#1a1a2e', muted: '#4a4a6a', accent: '#e8283a', accentText: '#ffffff', border: '#ffd23c', head: 'Luckiest Guy', body: 'Nunito', radius: '14px', italic: true },
+    jungle: { bg: 'linear-gradient(180deg,#2e7d4f 0%,#5aa64f 45%,#9ccf6a 75%,#fff1b0 100%)', panel: 'rgba(255,248,225,0.94)', panel2: '#f4e5b8', text: '#2b1a0a', muted: '#6a4a24', accent: '#c0392b', accentText: '#fff6dc', border: '#8b5a2b', head: 'Bangers', body: 'Nunito', radius: '10px', letter: '0.06em' },
+    plateforme: { bg: 'linear-gradient(180deg,#4a9cff 0%,#8ec5ff 70%,#55c34a 70%,#55c34a 76%,#c8742c 76%)', panel: '#fff8e8', panel2: '#ffe9b8', text: '#2a1608', muted: '#6a4020', accent: '#e52521', accentText: '#ffffff', border: '#2a1608', head: 'Press Start 2P', body: 'Nunito', radius: '0px', pixel: true, headSize: '0.7em' },
+    cubes: { bg: 'linear-gradient(180deg,#6fa8ff 0%,#d2e4ff 60%,#5da83a 60%,#5da83a 64%,#8b5a34 64%)', panel: '#c6c6c6', panel2: '#8b8b8b', text: '#1a1a1a', muted: '#3a3a3a', accent: '#5da83a', accentText: '#ffffff', border: '#1a1a1a', head: 'Silkscreen', body: 'VT323', bodySize: '1.2em', radius: '0px', pixel: true },
+    fantomes: { bg: 'radial-gradient(circle,#ffd8b0 0 3px,transparent 4px) 0 0/36px 36px,#000', panel: 'rgba(0,0,20,0.92)', panel2: 'rgba(34,68,255,0.15)', text: '#fff1d6', muted: '#ffd8b0', accent: '#ffe14d', accentText: '#000000', border: '#2244ff', head: 'Press Start 2P', body: 'Nunito', radius: '6px', glow: '#2244ff', dark: true, headSize: '0.7em' },
+    vitesse: { bg: 'repeating-conic-gradient(#c46a1f 0 25%,#8a4214 0 50%) 0 0/60px 60px', panel: 'rgba(255,255,255,0.95)', panel2: '#e8f4ff', text: '#0f2a5c', muted: '#3a5a8a', accent: '#1f6fff', accentText: '#ffffff', border: '#ffd23c', head: 'Bungee', body: 'Nunito', radius: '18px', italic: true }
+};
+
+let loadedFonts = new Set();
+const loadFonts = (fonts) => {
+    const missing = fonts.filter((f) => f && !loadedFonts.has(f));
+    if (!missing.length) return;
+    missing.forEach((f) => loadedFonts.add(f));
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?' + missing.map((f) => 'family=' + f.replace(/ /g, '+') + ':wght@400;700').join('&') + '&display=swap';
+    // Certaines polices n'ont qu'une graisse : on retombe sur une requête simple si besoin.
+    link.onerror = () => missing.forEach((f) => {
+        const l = document.createElement('link');
+        l.rel = 'stylesheet';
+        l.href = 'https://fonts.googleapis.com/css2?family=' + f.replace(/ /g, '+') + '&display=swap';
+        document.head.appendChild(l);
+    });
+    document.head.appendChild(link);
+};
+
+export const applyAppTheme = (themeId) => {
+    const u = UI[themeId] || UI.bois;
+    loadFonts([u.head, u.body]);
+    const head = `'${u.head}', system-ui, sans-serif`;
+    const body = `'${u.body}', system-ui, sans-serif`;
+    const panelShadow = u.pixel ? '6px 6px 0 rgba(0,0,0,0.85)' : u.glow ? `0 0 18px ${u.glow}66, 0 10px 30px rgba(0,0,0,0.45)` : '0 10px 30px rgba(0,0,0,0.18)';
+    const btnShadow = u.pixel ? '4px 4px 0 rgba(0,0,0,0.85)' : u.glow ? `0 0 14px ${u.glow}` : '0 4px 0 rgba(0,0,0,0.25)';
+    const css = `
+body.app-themed { background: ${u.bg} !important; ${u.bgSize ? `background-size: ${u.bgSize} !important;` : ''} background-attachment: fixed !important; color: ${u.text} !important; font-family: ${body} !important; ${u.bodySize ? `font-size: ${u.bodySize};` : ''} }
+body.app-themed .bg-stone-100 { background: transparent !important; }
+body.app-themed .bg-white, body.app-themed .bg-stone-50, body.app-themed .bg-amber-50,
+body.app-themed #message-modal > div, body.app-themed #tutorial-modal > div, body.app-themed #sacrifice-arrow-modal > div {
+    background: ${u.panel} !important; color: ${u.text} !important; border: ${u.pixel ? 4 : 2}px solid ${u.border} !important;
+    border-radius: ${u.radius} !important; box-shadow: ${panelShadow} !important; ${u.dark ? 'backdrop-filter: blur(6px);' : ''}
+}
+body.app-themed h1, body.app-themed h2, body.app-themed h3, body.app-themed h4 {
+    font-family: ${head} !important; color: ${u.accent} !important; ${u.italic ? 'font-style: italic;' : ''} ${u.letter ? `letter-spacing: ${u.letter};` : ''}
+    ${u.headSize ? `font-size: ${u.headSize} !important; line-height: 1.6 !important;` : ''}
+    ${u.glow ? `text-shadow: 0 0 10px ${u.glow};` : u.pixel ? 'text-shadow: 3px 3px 0 rgba(0,0,0,0.35);' : 'text-shadow: 0 2px 0 rgba(0,0,0,0.12);'}
+}
+body.app-themed h1 { font-size: ${u.headSize ? '1.6rem' : '2.6rem'} !important; }
+body.app-themed h1, body.app-themed h2 { ${u.glow ? '' : `text-shadow: 0 0 2px #fff, 0 0 8px rgba(255,255,255,0.95), 0 0 16px rgba(255,255,255,0.7), 0 3px 0 rgba(0,0,0,0.25) !important;`} }
+body.app-themed .bg-white h2, body.app-themed .bg-white h3 { text-shadow: none !important; }
+body.app-themed .text-amber-700, body.app-themed .text-amber-600 { color: ${u.accent} !important; }
+body.app-themed .text-stone-800, body.app-themed .text-stone-900, body.app-themed .text-gray-900 { color: ${u.text} !important; }
+body.app-themed .text-stone-700, body.app-themed .text-stone-600, body.app-themed .text-stone-500, body.app-themed .board-hint { color: ${u.muted} !important; }
+body.app-themed .border-stone-300, body.app-themed .border-stone-200, body.app-themed .border-gray-300 { border-color: ${u.border} !important; }
+body.app-themed .border-amber-600 { border-color: ${u.accent} !important; }
+body.app-themed button { border-radius: ${u.radius} !important; font-family: ${u.pixel ? head : body} !important; ${u.pixel ? 'font-size: 0.8em;' : ''} }
+body.app-themed button.bg-amber-700, body.app-themed button.bg-amber-600, body.app-themed button.bg-stone-700, body.app-themed button.bg-blue-600, body.app-themed #create-game-btn {
+    background: ${u.accent} !important; color: ${u.accentText} !important; box-shadow: ${btnShadow} !important; ${u.pixel ? 'border: 3px solid #000 !important;' : ''}
+}
+body.app-themed button.bg-stone-200, body.app-themed button.bg-stone-500 { background: ${u.panel2} !important; color: ${u.text} !important; border: 2px solid ${u.border} !important; }
+body.app-themed button.bg-red-700, body.app-themed button.bg-green-700 { box-shadow: ${btnShadow} !important; }
+body.app-themed button:hover { filter: brightness(1.1); }
+body.app-themed input, body.app-themed select { background: ${u.panel2} !important; color: ${u.text} !important; border: 2px solid ${u.border} !important; border-radius: ${u.radius} !important; }
+body.app-themed select option, body.app-themed select optgroup { background: ${u.dark ? '#1a1530' : '#ffffff'}; color: ${u.dark ? '#ffffff' : '#111111'}; }
+body.app-themed #game-board { background: transparent !important; padding: 0 !important; border: ${u.pixel ? 4 : 3}px solid ${u.border} !important; border-radius: ${u.radius} !important; box-shadow: ${panelShadow} !important; overflow: hidden; }
+body.app-themed #game-board canvas { border-radius: 0 !important; }
+body.app-themed .bg-stone-300 { background: ${u.panel2} !important; color: ${u.text} !important; border: 1px solid ${u.border}; }
+body.app-themed .font-mono { font-family: ${u.pixel ? head : 'ui-monospace, monospace'} !important; }
+body.app-themed a { color: ${u.accent} !important; }
+`;
+    let tag = document.getElementById('app-theme-style');
+    if (!tag) {
+        tag = document.createElement('style');
+        tag.id = 'app-theme-style';
+        document.head.appendChild(tag);
+    }
+    if (tag.textContent !== css) tag.textContent = css;
+    document.body.classList.add('app-themed');
+    document.body.dataset.theme = themeId;
+};
