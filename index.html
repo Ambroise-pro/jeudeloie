@@ -1161,8 +1161,9 @@
         
         // --- Rendu 3D du plateau (Three.js) ---
         const tileColors3D = { normal: 0xf5e6c8, normalAlt: 0xe9d3a6, bonus: 0x4ade80, malus: 0xf87171, start: 0x34d399, end: 0xfbbf24 };
-        const TILE_HEIGHT = 0.26;
+        const TILE_HEIGHT = 0.2;
         const TILE_TOP = TILE_HEIGHT / 2;
+        const LAVA_Y = TILE_TOP - 0.05;
         let threeState = null;
 
         const makeTextSprite = (text, { fontSize = 56, color = '#1c1917', background = null, scale = 0.62 } = {}) => {
@@ -1197,6 +1198,10 @@
             ctx.fillStyle = color;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = fontSize * 0.14;
+            ctx.strokeStyle = 'rgba(0,0,0,0.65)';
+            ctx.strokeText(text, 128, 134);
             ctx.fillText(text, 128, 134);
             const texture = new THREE.CanvasTexture(canvas);
             texture.anisotropy = 4;
@@ -1233,17 +1238,134 @@
             return new THREE.LatheGeometry(profile, 24);
         };
 
-        const makeSpecialMarker = (type) => {
-            if (type === 'bonus') {
-                return new THREE.Mesh(new THREE.OctahedronGeometry(0.2), new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x166534, roughness: 0.25, metalness: 0.2 }));
+        // --- Textures procédurales (route, herbe, lave) ---
+        let seed = 7;
+        const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+        const canvasTexture = (size, draw, repeat) => {
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = size;
+            draw(canvas.getContext('2d'), size);
+            const texture = new THREE.CanvasTexture(canvas);
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.anisotropy = 8;
+            if (repeat) { texture.wrapS = texture.wrapT = THREE.RepeatWrapping; texture.repeat.set(repeat, repeat); }
+            return texture;
+        };
+
+        const makeRoadTexture = (kind) => canvasTexture(256, (ctx, n) => {
+            ctx.fillStyle = '#3a3d42';
+            ctx.fillRect(0, 0, n, n);
+            for (let i = 0; i < 5000; i++) {
+                const v = 40 + Math.floor(rnd() * 50);
+                ctx.fillStyle = `rgba(${v},${v},${v + 4},${0.35 + rnd() * 0.4})`;
+                ctx.fillRect(rnd() * n, rnd() * n, 1 + rnd() * 2, 1 + rnd() * 2);
             }
-            if (type === 'malus') {
-                return new THREE.Mesh(new THREE.TetrahedronGeometry(0.24), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7f1d1d, roughness: 0.3, metalness: 0.2 }));
+            // Fissures
+            ctx.strokeStyle = 'rgba(15,15,18,0.5)';
+            ctx.lineWidth = 1.2;
+            for (let i = 0; i < 3; i++) {
+                ctx.beginPath();
+                let x = rnd() * n, y = rnd() * n;
+                ctx.moveTo(x, y);
+                for (let k = 0; k < 5; k++) { x += (rnd() - 0.5) * 50; y += (rnd() - 0.5) * 50; ctx.lineTo(x, y); }
+                ctx.stroke();
             }
-            if (type === 'end') {
-                return new THREE.Mesh(new THREE.IcosahedronGeometry(0.22), new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xa16207, roughness: 0.2, metalness: 0.6 }));
+            // Lignes de rive
+            ctx.fillStyle = 'rgba(235,235,225,0.85)';
+            ctx.fillRect(8, 0, 5, n);
+            ctx.fillRect(n - 13, 0, 5, n);
+            if (kind === 'road') {
+                // Pointillés centraux (le centre reste libre pour le numéro)
+                ctx.fillStyle = '#f5d34a';
+                ctx.fillRect(n / 2 - 5, 6, 10, 50);
+                ctx.fillRect(n / 2 - 5, n - 56, 10, 50);
+            } else {
+                // Damier de départ / d'arrivée
+                const sq = n / 8;
+                for (let r = 0; r < 2; r++) for (let c = 0; c < 8; c++) {
+                    ctx.fillStyle = (r + c) % 2 ? '#111' : '#f5f5f4';
+                    ctx.fillRect(c * sq, (kind === 'start' ? 0 : n - 2 * sq) + r * sq, sq, sq);
+                }
+                ctx.fillStyle = kind === 'start' ? 'rgba(52,211,153,0.35)' : 'rgba(251,191,36,0.3)';
+                ctx.fillRect(0, 0, n, n);
             }
-            return null;
+        });
+
+        const makeGrassTexture = (repeat) => canvasTexture(256, (ctx, n) => {
+            ctx.fillStyle = '#4c8a2b';
+            ctx.fillRect(0, 0, n, n);
+            for (let i = 0; i < 700; i++) {
+                const g = 90 + Math.floor(rnd() * 90);
+                ctx.strokeStyle = `rgba(${30 + rnd() * 40},${g},${20 + rnd() * 30},0.8)`;
+                ctx.lineWidth = 1 + rnd();
+                const x = rnd() * n, y = rnd() * n;
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+                ctx.lineTo(x + (rnd() - 0.5) * 6, y - 4 - rnd() * 8);
+                ctx.stroke();
+            }
+            for (let i = 0; i < 25; i++) {
+                ctx.fillStyle = ['#fde047', '#ffffff', '#f9a8d4'][Math.floor(rnd() * 3)];
+                ctx.beginPath();
+                ctx.arc(rnd() * n, rnd() * n, 1.4, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }, repeat);
+
+        const makeRockTexture = () => canvasTexture(256, (ctx, n) => {
+            ctx.fillStyle = '#2a1512';
+            ctx.fillRect(0, 0, n, n);
+            for (let i = 0; i < 2500; i++) {
+                const v = 20 + Math.floor(rnd() * 30);
+                ctx.fillStyle = `rgba(${v + 10},${v},${v - 5},0.6)`;
+                ctx.fillRect(rnd() * n, rnd() * n, 2 + rnd() * 3, 2 + rnd() * 3);
+            }
+        }, 2);
+
+        const makeLavaTexture = () => canvasTexture(256, (ctx, n) => {
+            const g = ctx.createRadialGradient(n / 2, n / 2, 10, n / 2, n / 2, n * 0.75);
+            g.addColorStop(0, '#fde047');
+            g.addColorStop(0.45, '#f97316');
+            g.addColorStop(1, '#b91c1c');
+            ctx.fillStyle = g;
+            ctx.fillRect(0, 0, n, n);
+            // Croûte refroidie sombre
+            for (let i = 0; i < 24; i++) {
+                const x = rnd() * n, y = rnd() * n, r = 14 + rnd() * 30;
+                ctx.fillStyle = `rgba(40,12,8,${0.55 + rnd() * 0.3})`;
+                ctx.beginPath();
+                for (let k = 0; k < 7; k++) {
+                    const a = (k / 7) * Math.PI * 2;
+                    const rr = r * (0.6 + rnd() * 0.6);
+                    ctx.lineTo(x + Math.cos(a) * rr, y + Math.sin(a) * rr);
+                }
+                ctx.closePath();
+                ctx.fill();
+            }
+            // Points incandescents
+            for (let i = 0; i < 80; i++) {
+                ctx.fillStyle = `rgba(254,240,138,${0.4 + rnd() * 0.5})`;
+                ctx.beginPath();
+                ctx.arc(rnd() * n, rnd() * n, 1 + rnd() * 2, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        });
+
+        const makeTree = (scale = 1) => {
+            const tree = new THREE.Group();
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.07, 0.35, 8), new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 1 }));
+            trunk.position.y = 0.17;
+            trunk.castShadow = true;
+            tree.add(trunk);
+            const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f7d32, roughness: 0.9, flatShading: true });
+            [[0.34, 0.45, 0.5], [0.26, 0.38, 0.8], [0.17, 0.3, 1.05]].forEach(([r, h, y]) => {
+                const cone = new THREE.Mesh(new THREE.ConeGeometry(r, h, 8), leafMat);
+                cone.position.y = y - 0.2;
+                cone.castShadow = true;
+                tree.add(cone);
+            });
+            tree.scale.setScalar(scale);
+            return tree;
         };
 
         const layoutBoardTiles = (board, boardSize) => {
@@ -1340,8 +1462,13 @@
                         p.current.z += (p.target.z - p.current.z) * 0.12;
                         const remaining = Math.hypot(p.target.x - p.current.x, p.target.z - p.current.z);
                         const hop = Math.min(remaining, 1) * 0.55 * Math.abs(Math.sin(t * 9));
-                        p.mesh.position.set(p.current.x, TILE_TOP + hop, p.current.z);
+                        p.current.y += (p.target.y - p.current.y) * 0.12;
+                        p.mesh.position.set(p.current.x, p.current.y + hop, p.current.z);
                         if (p.ring) p.ring.rotation.z = t * 1.5;
+                    });
+                    (threeState.lavaMats || []).forEach((l) => {
+                        l.mat.emissiveIntensity = 0.75 + Math.sin(t * 2.2 + l.phase) * 0.25;
+                        if (l.mat.map) { l.mat.map.offset.x = Math.sin(t * 0.3 + l.phase) * 0.02; l.mat.map.offset.y = Math.cos(t * 0.25 + l.phase) * 0.02; }
                     });
                     threeState.floaters.forEach((f) => {
                         f.mesh.rotation.y = t * 1.2 + f.phase;
@@ -1368,39 +1495,102 @@
                 state.tileGroup.remove(state.tileGroup.children[0]);
             }
             state.floaters = [];
+            state.lavaMats = [];
+            seed = 7;
 
-            const geometry = new RoundedBoxGeometry(1, TILE_HEIGHT, 1, 3, 0.07);
-            positions.forEach((tile) => {
-                const special = tile.type !== 'normal';
-                const baseColor = special ? tileColors3D[tile.type] : (tile.number % 2 ? tileColors3D.normal : tileColors3D.normalAlt);
-                const material = new THREE.MeshStandardMaterial({
-                    color: baseColor,
-                    roughness: 0.55,
-                    metalness: 0.05,
-                    emissive: special ? baseColor : 0x000000,
-                    emissiveIntensity: special ? 0.12 : 0
-                });
-                const mesh = new THREE.Mesh(geometry, material);
-                mesh.position.set(tile.x, 0, tile.z);
-                mesh.castShadow = true;
+            const SIZE = 1.15;
+            const roadTex = makeRoadTexture('road');
+            const startTex = makeRoadTexture('start');
+            const endTex = makeRoadTexture('end');
+            const grassTex = makeGrassTexture(1);
+            const rockTex = makeRockTexture();
+            const lavaTex = makeLavaTexture();
+
+            const bedMat = new THREE.MeshStandardMaterial({ color: 0x55585e, roughness: 1 });
+            const dirtMat = new THREE.MeshStandardMaterial({ color: 0x6b4a2b, roughness: 1 });
+            const rockMat = new THREE.MeshStandardMaterial({ map: rockTex, roughness: 0.95 });
+            const bedGeo = new THREE.BoxGeometry(SIZE, TILE_HEIGHT, SIZE);
+            const planeGeo = new THREE.PlaneGeometry(SIZE, SIZE);
+            const wallLong = new THREE.BoxGeometry(SIZE, TILE_HEIGHT, 0.1);
+            const wallShort = new THREE.BoxGeometry(0.1, TILE_HEIGHT, SIZE - 0.2);
+            const lavaGeo = new THREE.PlaneGeometry(SIZE - 0.2, SIZE - 0.2);
+
+            const addFlat = (mesh, x, y, z) => {
+                mesh.rotation.x = -Math.PI / 2;
+                mesh.position.set(x, y, z);
                 mesh.receiveShadow = true;
                 state.tileGroup.add(mesh);
+            };
+
+            positions.forEach((tile, i) => {
+                const next = positions[i + 1] || null;
+                const prev = positions[i - 1] || null;
+                const ref = next || prev;
+                const dx = ref ? Math.abs(ref.x - tile.x) : 0;
+                const dz = ref ? Math.abs(ref.z - tile.z) : 1;
+                const alongX = dx > dz;
 
                 const isEdge = tile.number === 1 || tile.number === boardSize;
+                let labelColor = '#f5f5f4';
+
+                if (tile.type === 'malus') {
+                    // Cuvette de lave entourée de roche
+                    const floor = new THREE.Mesh(planeGeo, rockMat);
+                    addFlat(floor, tile.x, -TILE_TOP + 0.02, tile.z);
+                    [[0, 1], [0, -1]].forEach(([, sgn]) => {
+                        const w = new THREE.Mesh(wallLong, rockMat);
+                        w.position.set(tile.x, 0, tile.z + sgn * (SIZE / 2 - 0.05));
+                        w.castShadow = w.receiveShadow = true;
+                        state.tileGroup.add(w);
+                    });
+                    [1, -1].forEach((sgn) => {
+                        const w = new THREE.Mesh(wallShort, rockMat);
+                        w.position.set(tile.x + sgn * (SIZE / 2 - 0.05), 0, tile.z);
+                        w.castShadow = w.receiveShadow = true;
+                        state.tileGroup.add(w);
+                    });
+                    const lavaMat = new THREE.MeshStandardMaterial({
+                        map: lavaTex, emissiveMap: lavaTex, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.4
+                    });
+                    state.lavaMats.push({ mat: lavaMat, phase: tile.number });
+                    const lava = new THREE.Mesh(lavaGeo, lavaMat);
+                    lava.rotation.z = (tile.number % 4) * Math.PI / 2;
+                    addFlat(lava, tile.x, LAVA_Y, tile.z);
+                    labelColor = '#fef9c3';
+                } else if (tile.type === 'bonus') {
+                    const bed = new THREE.Mesh(bedGeo, dirtMat);
+                    bed.position.set(tile.x, 0, tile.z);
+                    bed.castShadow = bed.receiveShadow = true;
+                    state.tileGroup.add(bed);
+                    const grassMat = new THREE.MeshStandardMaterial({ map: grassTex, roughness: 1 });
+                    const grass = new THREE.Mesh(planeGeo, grassMat);
+                    grass.rotation.z = (tile.number % 4) * Math.PI / 2;
+                    addFlat(grass, tile.x, TILE_TOP + 0.002, tile.z);
+                    const tree = makeTree(0.75 + (tile.number % 3) * 0.1);
+                    tree.position.set(tile.x + 0.3, TILE_TOP, tile.z - 0.3);
+                    state.tileGroup.add(tree);
+                    labelColor = '#ffffff';
+                } else {
+                    const bed = new THREE.Mesh(bedGeo, bedMat);
+                    bed.position.set(tile.x, 0, tile.z);
+                    bed.castShadow = bed.receiveShadow = true;
+                    state.tileGroup.add(bed);
+                    const tex = tile.number === 1 ? startTex : tile.number === boardSize ? endTex : roadTex;
+                    const road = new THREE.Mesh(planeGeo, new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 }));
+                    road.rotation.z = alongX ? Math.PI / 2 : 0;
+                    // rotation.z s'applique avant rotation.x (ordre XYZ) : on pivote donc dans le plan de la route
+                    addFlat(road, tile.x, TILE_TOP + 0.002, tile.z);
+                    // Les dalles de départ / d'arrivée gardent le damier du bon côté
+                    labelColor = '#f5f5f4';
+                }
+
                 let label = String(tile.number);
                 if (tile.number === 1) label = 'Départ';
-                if (tile.number === boardSize) label = 'Arrivée';
-                const flat = makeFlatLabel(label, { fontSize: isEdge ? 62 : 110, size: 0.9 });
-                flat.position.set(tile.x, TILE_TOP + 0.004, tile.z + (isEdge ? 0.28 : 0.12));
+                if (isEdge && tile.number !== 1) label = 'Arrivée';
+                const flat = makeFlatLabel(label, { fontSize: isEdge ? 58 : 100, size: 0.9, color: labelColor });
+                const labelY = tile.type === 'malus' ? LAVA_Y + 0.004 : TILE_TOP + 0.006;
+                flat.position.set(tile.x, labelY, tile.z);
                 state.tileGroup.add(flat);
-
-                const marker = makeSpecialMarker(tile.type);
-                if (marker) {
-                    marker.castShadow = true;
-                    marker.position.set(tile.x, TILE_TOP + 0.5, tile.z - 0.05);
-                    state.tileGroup.add(marker);
-                    state.floaters.push({ mesh: marker, phase: tile.number });
-                }
             });
 
             const box = new THREE.Box3().setFromObject(state.tileGroup);
@@ -1408,23 +1598,30 @@
             const size = box.getSize(new THREE.Vector3());
             const maxDim = Math.max(size.x, size.z, 1);
 
-            // Socle sous le parcours + sol
-            const base = new THREE.Mesh(
-                new RoundedBoxGeometry(size.x + 1.6, 0.5, size.z + 1.6, 3, 0.2),
-                new THREE.MeshStandardMaterial({ color: 0xb7791f, roughness: 0.75 })
-            );
-            base.position.set(center.x, -TILE_TOP - 0.25 + 0.02, center.z);
-            base.receiveShadow = true;
-            state.tileGroup.add(base);
-
+            // Terrain herbeux
             const ground = new THREE.Mesh(
                 new THREE.CircleGeometry(maxDim * 2.2, 64),
-                new THREE.MeshStandardMaterial({ color: 0xbbf7d0, roughness: 1 })
+                new THREE.MeshStandardMaterial({ map: makeGrassTexture(maxDim * 0.9), color: 0xcfe8b8, roughness: 1 })
             );
             ground.rotation.x = -Math.PI / 2;
-            ground.position.set(center.x, -TILE_TOP - 0.5, center.z);
+            ground.position.set(center.x, -TILE_TOP - 0.02, center.z);
             ground.receiveShadow = true;
             state.tileGroup.add(ground);
+
+            // Arbres décoratifs hors du parcours
+            const minX = box.min.x - 4, maxX = box.max.x + 4, minZ = box.min.z - 4, maxZ = box.max.z + 4;
+            let placed = 0, tries = 0;
+            while (placed < 50 && tries < 600) {
+                tries++;
+                const x = minX + rnd() * (maxX - minX);
+                const z = minZ + rnd() * (maxZ - minZ);
+                if (positions.some((t) => Math.hypot(t.x - x, t.z - z) < 1.3)) continue;
+                const tree = makeTree(0.9 + rnd() * 0.9);
+                tree.position.set(x, -TILE_TOP, z);
+                tree.rotation.y = rnd() * 6;
+                state.tileGroup.add(tree);
+                placed++;
+            }
 
             // Ombres couvrant tout le plateau
             const half = maxDim * 0.8;
@@ -1462,6 +1659,7 @@
                 const targetX = tile.x + Math.cos(angle) * offsetRadius;
                 const targetZ = tile.z + Math.sin(angle) * offsetRadius;
                 const color = teamColors[index % teamColors.length];
+                const targetY = tile.type === 'malus' ? LAVA_Y : TILE_TOP;
 
                 let pawnState = state.pawnStates.get(team.id);
                 if (!pawnState) {
@@ -1470,9 +1668,10 @@
                     mesh.castShadow = true;
                     mesh.position.set(targetX, TILE_TOP, targetZ);
                     state.pawnGroup.add(mesh);
-                    pawnState = { mesh, current: { x: targetX, z: targetZ }, target: { x: targetX, z: targetZ }, label: null, ring: null, isMine: false };
+                    pawnState = { mesh, current: { x: targetX, y: targetY, z: targetZ }, target: { x: targetX, y: targetY, z: targetZ }, label: null, ring: null, isMine: false };
                     state.pawnStates.set(team.id, pawnState);
                 }
+                pawnState.target.y = targetY;
                 pawnState.target.x = targetX;
                 pawnState.target.z = targetZ;
                 pawnState.mesh.material.color.set(color);
