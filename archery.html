@@ -309,7 +309,14 @@
                 const seq = ++snapSeq;
                 if (doc.exists) {
                     rawGameData = doc.data();
-                    const decoded = await decryptGameData(rawGameData);
+                    let decoded;
+                    try {
+                        decoded = await decryptGameData(rawGameData);
+                    } catch (e) {
+                        // Ne jamais bloquer l'affichage des équipes : en cas d'échec, noms masqués plutôt que liste vide.
+                        console.error('Déchiffrement impossible', e);
+                        decoded = { ...rawGameData, teams: (rawGameData.teams || []).map(t => ({ ...t, name: '🔒', members: (t.members || []).map(m => ({ ...m, name: '🔒' })) })) };
+                    }
                     if (seq !== snapSeq) return; // un snapshot plus récent est arrivé entre-temps
                     gameData = decoded;
                     epsAutoSendIfFinished();
