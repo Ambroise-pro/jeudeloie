@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Jeu de l'Oie - Tir Laser</title>
+    <title>Jeu de l'Oie - Tir à l'Arc</title>
     <script src="eps-sdk.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Inclure Firebase Compatibility pour simplifier le code -->
@@ -68,7 +68,7 @@
             
             <!-- Step 1: Choose Penalty -->
             <div id="sacrifice-step-1">
-                <h3 class="text-2xl font-bold mb-4 text-stone-800">Sacrifier un tir</h3>
+                <h3 class="text-2xl font-bold mb-4 text-stone-800">Sacrifier une flèche</h3>
                 <p class="mb-6 text-stone-700">Choisissez un désavantage à appliquer à une autre équipe. Cela vous coûtera une tentative de tir.</p>
                 <div class="space-y-3">
                     <button data-action="move_backward" class="sacrifice-action-btn w-full text-left p-4 rounded-lg bg-stone-200 hover:bg-amber-200 transition-colors">
@@ -122,8 +122,8 @@
 
                 <div>
                     <h4 class="font-bold text-lg flex items-center"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>Déroulement d'un tour</h4>
-                    <p class="mt-1 pl-8">Chaque équipe est composée de <strong>2 joueurs</strong>. Pendant la phase de tir, les joueurs disposent de <strong>5 cibles lumineuses</strong> à allumer.</p>
-                    <p class="mt-2 pl-8">À la fin du tour, l'équipe avance du <strong>nombre de LEDs allumées</strong>. Vous pouvez mettre fin à la séquence à tout moment si le temps est écoulé.</p>
+                    <p class="mt-1 pl-8">Chaque équipe est composée de <strong>2 joueurs</strong>. Les élèves se placent sur le <strong>pas de tir</strong> et tirent chacun <strong>3 flèches</strong>. Chaque flèche vaut <strong>0, 6, 7, 8, 9 ou 10 points</strong>.</p>
+                    <p class="mt-2 pl-8">On retient la <strong>meilleure flèche de chaque joueur</strong> et l'équipe avance de la <strong>somme des deux</strong> : 1 point = 1 case. Par exemple 10 + 6 = <strong>16 cases</strong>.</p>
                 </div>
 
                 <div>
@@ -287,7 +287,7 @@
             const params = new URLSearchParams(window.location.hash.slice(1));
             if (params.get('game_id')) {
                 gameId = params.get('game_id');
-                const storeKey = `oie:key:${gameId}`;
+                const storeKey = `oie-arc:key:${gameId}`;
                 let k = params.get('k');
                 try {
                     if (k) localStorage.setItem(storeKey, k); else k = localStorage.getItem(storeKey);
@@ -390,21 +390,20 @@
             const eps = EPS();
             if (!eps || !gameData || gameData.teacherId !== userId || !gameData.eps) return 0;
             const boardSize = gameData.boardSize || 64;
-            const teams = (gameData.teams || []).slice().sort((a, b) => (b.position - a.position) || ((b.laserTotalHits || 0) - (a.laserTotalHits || 0)));
+            const teams = (gameData.teams || []).slice().sort((a, b) => (b.position - a.position) || ((b.archeryPoints || 0) - (a.archeryPoints || 0)));
             const date = gameData.eps.date || eps.today();
             let n = 0;
             teams.forEach((team, i) => {
                 const rank = i + 1;
-                const hits = team.laserTotalHits || 0, miss = team.laserTotalMisses || 0;
-                const rate = hits + miss > 0 ? Math.round(hits / (hits + miss) * 100) : null;
-                const value = `${rank}${rank === 1 ? 'er' : 'e'} sur ${teams.length} · case ${Math.min(team.position, boardSize)}/${boardSize}` + (rate !== null ? ` · ${hits}/${hits + miss} LEDs (${rate} %)` : '') + (final ? '' : ' · en cours');
+                const pts = team.archeryPoints || 0, arrows = team.archeryArrows || 0;
+                const value = `${rank}${rank === 1 ? 'er' : 'e'} sur ${teams.length} · case ${Math.min(team.position, boardSize)}/${boardSize}` + (arrows ? ` · ${pts} pts sur ${arrows} flèches (moy. ${(pts / arrows).toFixed(1)})` : '') + (final ? '' : ' · en cours');
                 team.members.forEach(m => {
                     if (!m.studentId) return;
-                    try { eps.result({ key: `oie:${gameId}:${m.studentId}`, studentId: m.studentId, label: `Jeu de l'oie laser · équipe ${team.name}`, value, unit: '', date }); n++; } catch (e) { console.error(e); }
+                    try { eps.result({ key: `oie-arc:${gameId}:${m.studentId}`, studentId: m.studentId, label: `Jeu de l'oie tir à l'arc · équipe ${team.name}`, value, unit: '', date }); n++; } catch (e) { console.error(e); }
                 });
             });
             if (n && gameData.eps.classId) {
-                try { eps.summary({ key: `oie:${gameId}:resume`, classId: gameData.eps.classId, text: `Jeu de l'oie laser : ${teams.length} équipes. ${teams[0] ? 'Vainqueur : ' + teams[0].name + '.' : ''}${final ? '' : ' (partie non terminée)'}`, date }); } catch (e) { console.error(e); }
+                try { eps.summary({ key: `oie-arc:${gameId}:resume`, classId: gameData.eps.classId, text: `Jeu de l'oie tir à l'arc : ${teams.length} équipes. ${teams[0] ? 'Vainqueur : ' + teams[0].name + '.' : ''}${final ? '' : ' (partie non terminée)'}`, date }); } catch (e) { console.error(e); }
             }
             return n;
         };
@@ -421,13 +420,14 @@
             const newBoard = generateSpiralBoard(boardSize);
             const newGameId = generateRandomId();
             await setCryptoKey(generateKeyString());
-            try { localStorage.setItem(`oie:key:${newGameId}`, keyString); } catch (e) {}
+            try { localStorage.setItem(`oie-arc:key:${newGameId}`, keyString); } catch (e) {}
             const gameDocRef = db.collection('games').doc(newGameId);
             const newGameData = {
                 board: newBoard,
                 boardSize: boardSize,
                 teams: [],
                 status: 'lobby',
+                mode: 'archery',
                 teacherId: userId,
                 history: [],
             };
@@ -533,7 +533,8 @@
                         laserRoundsCompleted: 0,
                         laserTotalHits: 0,
                         laserTotalMisses: 0,
-                        laserPenaltyApplied: false
+                        laserPenaltyApplied: false,
+                    archeryPoints: 0, archeryArrows: 0, archeryTens: 0, archeryRounds: 0
                     };
                     transaction.update(gameDocRef, { teams: firebase.firestore.FieldValue.arrayUnion(newTeam) });
                 });
@@ -558,17 +559,24 @@
             });
         };
 
+        // --- Règles du tir à l'arc ---
+        const ARROW_VALUES = [0, 6, 7, 8, 9, 10];
+        const ARROWS_PER_PLAYER = 3;
+        const bestArrow = (m) => (m.scores && m.scores.length) ? Math.max(...m.scores) : 0;
+
+        // Passe au joueur suivant quand le courant a tiré ses 3 flèches ; renvoie 'complete' si tout le monde a tiré.
+        const advanceAfterArrow = (team) => {
+            const full = (m) => (m.scores || []).length >= ARROWS_PER_PLAYER;
+            if (team.members.every(full)) return 'complete';
+            const idx = team.selectedPlayerIndex || 0;
+            if (full(team.members[idx])) team.selectedPlayerIndex = team.members.findIndex(m => !full(m));
+        };
+
         const handleEndOfRound = (team) => {
-            const hits = team.laserHits || 0;
-            const misses = team.laserMisses || 0;
-            const attempts = team.laserAttempts || (hits + misses);
-
-            if (hits === undefined || misses === undefined) {
-                return;
-            }
-
+            const bests = team.members.map(bestArrow);
+            const hits = bests.reduce((a, b) => a + b, 0); // 1 point = 1 case : 10 + 6 = 16 cases
             const caseWord = hits > 1 ? 'cases' : 'case';
-            let finalMessage = `Séquence terminée ! Vous avancez de ${hits} ${caseWord}.`;
+            let finalMessage = `Volée terminée ! Meilleures flèches : ${bests.join(' + ')}. Vous avancez de ${hits} ${caseWord}.`;
 
             const boardSize = gameData?.boardSize || 64;
             let newPosition = team.position + hits;
@@ -608,119 +616,88 @@
                 finalMessage += `\n${specialMessage}`;
             }
 
-            if (attempts > 0) {
-                const successRate = Math.round((hits / attempts) * 100);
-                finalMessage += `\nRéussite: ${hits}/${attempts} tirs (${successRate}% de LEDs allumées).`;
-            }
-
             team.penaltyMessage = finalMessage;
             team.position = newPosition;
-            team.laserTotalHits = (team.laserTotalHits || 0) + hits;
-            team.laserTotalMisses = (team.laserTotalMisses || 0) + misses;
-            team.laserRoundsCompleted = (team.laserRoundsCompleted || 0) + 1;
-            team.laserHits = 0;
-            team.laserMisses = 0;
-            team.laserAttempts = 0;
-            team.laserPenaltyApplied = false;
-            team.members.forEach(m => m.scores = []);
+            const volley = team.members.flatMap(m => m.scores || []);
+            team.archeryPoints = (team.archeryPoints || 0) + volley.reduce((x, y) => x + y, 0);
+            team.archeryArrows = (team.archeryArrows || 0) + volley.length;
+            team.archeryTens = (team.archeryTens || 0) + volley.filter(v => v === 10).length;
+            team.archeryRounds = (team.archeryRounds || 0) + 1;
+            team.members.forEach(m => {
+                m.totalPoints = (m.totalPoints || 0) + (m.scores || []).reduce((x, y) => x + y, 0);
+                m.arrowsShot = (m.arrowsShot || 0) + (m.scores || []).length;
+                m.scores = [];
+            });
             team.selectedPlayerIndex = 0;
             team.lastArrowTimestamp = new Date().getTime();
         };
 
         const applyPenaltyIfNeeded = (team) => {
             if (team.pendingPenalty === 'lose_arrow') {
-                team.laserMisses = (team.laserMisses || 0) + 1;
-                team.laserAttempts = (team.laserAttempts || 0) + 1;
+                const m = team.members[team.selectedPlayerIndex || 0];
+                m.scores = m.scores || [];
+                if (m.scores.length < ARROWS_PER_PLAYER) m.scores.push(0);
                 team.pendingPenalty = null;
-                showMessage(`À cause d'une pénalité, votre équipe perd une tentative de tir.`);
+                showMessage(`À cause d'une pénalité, une de vos flèches compte 0.`);
                 return true;
             }
             return false;
-        }
+        };
 
-        const updateLaserRoundState = async (mutator) => {
+        const updateRoundState = async (mutator) => {
             const gameDocRef = db.collection('games').doc(gameId);
             await db.runTransaction(async (transaction) => {
                 const docSnap = await transaction.get(gameDocRef);
                 if (!docSnap.exists) throw new Error("La partie n'existe plus.");
 
-                const data = docSnap.data();
-                const teams = data.teams;
-                const myTeamIndex = teams.findIndex(t => t.id === userId);
-                if (myTeamIndex === -1) throw new Error("Équipe non trouvée.");
-
-                const myTeam = teams[myTeamIndex];
-
-                if (myTeam.laserHits === undefined) myTeam.laserHits = 0;
-                if (myTeam.laserMisses === undefined) myTeam.laserMisses = 0;
-                if (myTeam.laserAttempts === undefined) myTeam.laserAttempts = 0;
+                const teams = docSnap.data().teams;
+                const myTeam = teams.find(t => t.id === userId);
+                if (!myTeam) throw new Error("Équipe non trouvée.");
 
                 if (!myTeam.laserRoundStartedAt) {
                     const now = new Date().getTime();
                     if (myTeam.lastArrowTimestamp) {
-                        const turnDuration = Math.round((now - myTeam.lastArrowTimestamp) / 1000);
                         if (!myTeam.turnTimes) myTeam.turnTimes = [];
-                        myTeam.turnTimes.push(turnDuration);
+                        myTeam.turnTimes.push(Math.round((now - myTeam.lastArrowTimestamp) / 1000));
                     }
                     myTeam.laserRoundStartedAt = now;
                     myTeam.laserPenaltyApplied = false;
                 }
-
-                if (!myTeam.laserPenaltyApplied) {
-                    const applied = applyPenaltyIfNeeded(myTeam);
-                    if (applied) {
-                        myTeam.laserPenaltyApplied = true;
-                    }
+                if (!myTeam.laserPenaltyApplied && applyPenaltyIfNeeded(myTeam)) {
+                    myTeam.laserPenaltyApplied = true;
+                    if (advanceAfterArrow(myTeam) === 'complete') { handleEndOfRound(myTeam); myTeam.laserRoundStartedAt = null; }
                 }
 
-                const shouldComplete = mutator(myTeam, data) === 'complete';
-                if (shouldComplete) {
+                if (mutator(myTeam) === 'complete') {
                     handleEndOfRound(myTeam);
                     myTeam.laserRoundStartedAt = null;
                 }
-
-                transaction.update(gameDocRef, { teams: teams });
+                transaction.update(gameDocRef, { teams });
             });
         };
 
-        const recordLaserHit = async () => {
-            try {
-                await updateLaserRoundState((team) => {
-                    if ((team.laserHits || 0) >= 5) {
-                        return;
-                    }
-                    team.laserHits = (team.laserHits || 0) + 1;
-                    team.laserAttempts = (team.laserAttempts || 0) + 1;
-                    if ((team.laserHits || 0) >= 5) {
-                        return 'complete';
-                    }
-                });
-            } catch (error) {
-                console.error("Erreur lors de l'enregistrement du tir réussi:", error);
-                showMessage(`Une erreur est survenue: ${error.message}`);
-            }
+        const safeUpdate = async (mutator) => {
+            try { await updateRoundState(mutator); }
+            catch (error) { console.error(error); showMessage(`Une erreur est survenue: ${error.message}`); }
         };
 
-        const recordLaserMiss = async () => {
-            try {
-                await updateLaserRoundState((team) => {
-                    team.laserMisses = (team.laserMisses || 0) + 1;
-                    team.laserAttempts = (team.laserAttempts || 0) + 1;
-                });
-            } catch (error) {
-                console.error("Erreur lors de l'enregistrement du tir manqué:", error);
-                showMessage(`Une erreur est survenue: ${error.message}`);
-            }
-        };
+        const recordArrow = (value) => safeUpdate((team) => {
+            const m = team.members[team.selectedPlayerIndex || 0];
+            m.scores = m.scores || [];
+            if (m.scores.length >= ARROWS_PER_PLAYER) return;
+            m.scores.push(value);
+            return advanceAfterArrow(team);
+        });
 
-        const finishLaserRound = async () => {
-            try {
-                await updateLaserRoundState(() => 'complete');
-            } catch (error) {
-                console.error("Erreur lors de la finalisation du tour:", error);
-                showMessage(`Une erreur est survenue: ${error.message}`);
-            }
-        };
+        const undoArrow = () => safeUpdate((team) => {
+            let idx = team.selectedPlayerIndex || 0;
+            if (!(team.members[idx].scores || []).length) idx = team.members.findIndex(m => (m.scores || []).length);
+            if (idx === -1) return;
+            team.members[idx].scores.pop();
+            team.selectedPlayerIndex = idx;
+        });
+
+        const finishRound = () => safeUpdate(() => 'complete');
 
         // --- New Sacrifice Logic ---
         let sacrificeState = { action: null };
@@ -779,7 +756,7 @@
         };
 
         const handleSacrificeConfirmation = (targetTeam) => {
-            const actionText = sacrificeState.action === 'move_backward' ? 'faire reculer de 10 cases' : 'faire perdre un tir';
+            const actionText = sacrificeState.action === 'move_backward' ? 'faire reculer de 10 cases' : 'faire perdre une flèche';
             const confirmation = confirm(`Confirmez-vous vouloir ${actionText} l\'équipe "${targetTeam.name}" ?`);
 
             if (confirmation) {
@@ -818,6 +795,9 @@
                     return;
                 }
                 player.hasSacrificed = true;
+                player.scores = player.scores || [];
+                if (player.scores.length < ARROWS_PER_PLAYER) player.scores.push(0);
+                if (advanceAfterArrow(myTeam) === 'complete') handleEndOfRound(myTeam);
 
                 targetTeam.penaltiesReceived = (targetTeam.penaltiesReceived || 0) + 1;
 
@@ -827,7 +807,7 @@
                     penaltyText = `L'équipe ${myTeam.name} vous a fait reculer de 10 cases !`;
                 } else if (actionType === 'lose_arrow') {
                     targetTeam.pendingPenalty = 'lose_arrow';
-                    penaltyText = `L'équipe ${myTeam.name} vous a fait perdre un tir pour le prochain tour.`;
+                    penaltyText = `L'équipe ${myTeam.name} vous a fait perdre une flèche pour la prochaine volée.`;
                 }
                 targetTeam.penaltyMessage = penaltyText;
 
@@ -871,7 +851,8 @@
                     laserRoundsCompleted: 0,
                     laserTotalHits: 0,
                     laserTotalMisses: 0,
-                    laserPenaltyApplied: false
+                    laserPenaltyApplied: false,
+                    archeryPoints: 0, archeryArrows: 0, archeryTens: 0, archeryRounds: 0
                 }));
                 transaction.update(gameDocRef, {
                     teams: updatedTeams,
@@ -890,9 +871,9 @@
                 case 'home':
                     pageContent = `
                         <div class="flex flex-col items-center justify-center min-h-screen p-4 bg-stone-100 text-stone-800">
-                            <h1 class="text-4xl font-bold mb-8 text-center text-amber-700">Jeu de l'Oie Tir Laser</h1>
-                            <a href="archery.html" class="text-sm text-amber-700 underline mb-4 -mt-4">Version tir à l'arc</a>
-                            <p class="text-xl mb-6 text-center">Bienvenue ! Préparez votre pistolet laser et vos cibles lumineuses.</p>
+                            <h1 class="text-4xl font-bold mb-8 text-center text-amber-700">Jeu de l'Oie Tir à l'Arc</h1>
+                            <a href="laser.html" class="text-sm text-amber-700 underline mb-4 -mt-4">Version tir laser</a>
+                            <p class="text-xl mb-6 text-center">Bienvenue ! Préparez vos arcs et vos flèches. Chaque élève tire 3 flèches.</p>
                             <div class="w-full max-w-xs space-y-4">
                                 <div>
                                     <label for="board-size-select" class="block text-sm font-medium text-stone-700 mb-1">Taille du plateau :</label>
@@ -969,7 +950,7 @@
                     pageContent = `
                         <div class="flex h-screen w-screen overflow-hidden p-4 bg-stone-100 text-stone-800">
                             <div class="w-1/2 h-full flex flex-col p-2">
-                                <h2 class="text-3xl font-bold mb-4 text-amber-700 text-center">Course de Tir Laser</h2>
+                                <h2 class="text-3xl font-bold mb-4 text-amber-700 text-center">Course de Tir à l'Arc</h2>
                                 <div id="game-board" class="flex-grow bg-white p-2 rounded-xl shadow-lg relative"></div>
                                 <div class="flex items-center justify-center mt-2">
                                     <input type="checkbox" id="show-names-checkbox" class="h-4 w-4 text-amber-600 focus:ring-amber-500 border-gray-300 rounded">
@@ -1029,7 +1010,7 @@
                                     <div id="player-scores"></div>
                                     <div id="score-input-container" class="mt-4"></div>
                                     <button id="sacrifice-arrow-btn" class="mt-4 w-full bg-red-700 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-colors">
-                                        Sacrifier un tir
+                                        Sacrifier une flèche
                                     </button>
                                 </div>
                             `;
@@ -1045,7 +1026,7 @@
                     pageContent = `
                         <div class="flex h-screen w-screen overflow-hidden p-4 bg-stone-100 text-stone-800">
                             <div class="w-1/2 h-full flex flex-col p-2">
-                                <h2 class="text-3xl font-bold mb-4 text-amber-700 text-center">Course de Tir Laser</h2>
+                                <h2 class="text-3xl font-bold mb-4 text-amber-700 text-center">Course de Tir à l'Arc</h2>
                                 <div id="game-board" class="flex-grow bg-white p-2 rounded-xl shadow-lg relative"></div>
                                 <div class="flex items-center justify-center mt-2">
                                     <input type="checkbox" id="show-names-checkbox" class="h-4 w-4 text-amber-600 focus:ring-amber-500 border-gray-300 rounded">
@@ -1133,11 +1114,11 @@
                 const avgTurnTime = team.turnTimes && team.turnTimes.length > 0
                     ? Math.round(team.turnTimes.reduce((a, b) => a + b, 0) / team.turnTimes.length)
                     : 0;
-                const totalHits = team.laserTotalHits || 0;
-                const totalMisses = team.laserTotalMisses || 0;
-                const totalAttempts = totalHits + totalMisses;
-                const successRate = totalAttempts > 0 ? Math.round((totalHits / totalAttempts) * 100) : 0;
-                const roundsCompleted = team.laserRoundsCompleted || 0;
+                const totalPts = team.archeryPoints || 0;
+                const arrows = team.archeryArrows || 0;
+                const avgArrow = arrows ? (totalPts / arrows).toFixed(1) : '0';
+                const tens = team.archeryTens || 0;
+                const roundsCompleted = team.archeryRounds || 0;
 
                 const li = document.createElement('li');
                 li.className = `p-3 rounded-lg shadow-md w-64 bg-white`;
@@ -1152,10 +1133,10 @@
                     </div>
                     <div class="text-sm text-stone-700 font-semibold">${playerNames}</div>
                     <div class="text-xs text-stone-600 mt-2 space-y-1">
-                        <div>Total LEDs allumées : <strong>${totalHits}</strong></div>
-                        <div>Tirs manqués : <strong>${totalMisses}</strong></div>
-                        <div>Taux de réussite : <strong>${successRate}%</strong></div>
-                        <div>Sessions terminées : <strong>${roundsCompleted}</strong></div>
+                        <div>Total points : <strong>${totalPts}</strong> sur ${arrows} flèches</div>
+                        <div>Moyenne par flèche : <strong>${avgArrow}</strong></div>
+                        <div>Dix : <strong>${tens}</strong></div>
+                        <div>Volées terminées : <strong>${roundsCompleted}</strong></div>
                     </div>
                     <div class="text-xs text-stone-500 mt-2 pt-2 border-t border-stone-200">Temps moyen/tour : <strong>${avgTurnTime}s</strong></div>
                 `;
@@ -1163,74 +1144,84 @@
             });
         };
 
+        const arrowColor = (v) => v >= 9 ? 'bg-yellow-400 text-stone-900 hover:bg-yellow-300' : v >= 7 ? 'bg-red-600 text-white hover:bg-red-500' : v === 6 ? 'bg-sky-600 text-white hover:bg-sky-500' : 'bg-stone-600 text-white hover:bg-stone-500';
+
         const renderPlayerScores = (team) => {
             const scoresDiv = document.getElementById('player-scores');
             if (!scoresDiv || !team) return;
             scoresDiv.innerHTML = '';
-            scoresDiv.className = 'flex flex-col items-center gap-4';
+            scoresDiv.className = 'grid grid-cols-2 gap-3';
+            const current = team.selectedPlayerIndex || 0;
 
-            const namesParagraph = document.createElement('p');
-            namesParagraph.className = 'text-sm text-stone-600';
-            namesParagraph.textContent = team.members.map(m => m.name).join(' & ');
-            scoresDiv.appendChild(namesParagraph);
-
-            const ledContainer = document.createElement('div');
-            ledContainer.className = 'flex gap-2 justify-center';
-            const hits = team.laserHits || 0;
-            for (let i = 0; i < 5; i++) {
-                const led = document.createElement('div');
-                led.className = 'led-indicator shadow-inner';
-                if (i < hits) {
-                    led.classList.add('led-hit');
+            team.members.forEach((m, idx) => {
+                const card = document.createElement('button');
+                const selected = idx === current;
+                card.className = `p-3 rounded-lg border-2 text-center transition-colors ${selected ? 'border-amber-600 bg-amber-50' : 'border-stone-200 bg-stone-50'}`;
+                card.onclick = () => switchPlayer(team, idx);
+                const name = document.createElement('div');
+                name.className = 'font-bold text-stone-800 mb-2';
+                name.textContent = m.name;
+                card.appendChild(name);
+                const slots = document.createElement('div');
+                slots.className = 'flex gap-1 justify-center';
+                for (let i = 0; i < ARROWS_PER_PLAYER; i++) {
+                    const slot = document.createElement('div');
+                    const v = (m.scores || [])[i];
+                    slot.className = `w-9 h-9 rounded-full flex items-center justify-center font-bold border ${v === undefined ? 'border-dashed border-stone-300 text-stone-300' : 'border-stone-400 bg-white text-stone-800'}`;
+                    slot.textContent = v === undefined ? '–' : v;
+                    slots.appendChild(slot);
                 }
-                ledContainer.appendChild(led);
-            }
-            scoresDiv.appendChild(ledContainer);
-
-            const misses = team.laserMisses || 0;
-            const attempts = team.laserAttempts || (hits + misses);
-            const infoParagraph = document.createElement('p');
-            infoParagraph.className = 'text-sm text-stone-700 text-center';
-            const successRate = attempts > 0 ? Math.round((hits / attempts) * 100) : 0;
-            infoParagraph.textContent = `LED allumées : ${hits}/5 · Tirs manqués : ${misses} · Réussite : ${successRate}%`;
-            scoresDiv.appendChild(infoParagraph);
+                card.appendChild(slots);
+                const best = document.createElement('div');
+                best.className = 'text-xs text-stone-600 mt-2';
+                best.textContent = (m.scores || []).length ? `Meilleure flèche : ${bestArrow(m)}` : 'Pas encore tiré';
+                card.appendChild(best);
+                scoresDiv.appendChild(card);
+            });
         };
 
         const renderArrowInputs = (team) => {
-            const scoreInputContainer = document.getElementById('score-input-container');
-            if (!scoreInputContainer || !team) return;
-            scoreInputContainer.innerHTML = '';
-            const hits = team.laserHits || 0;
-            const buttonsDiv = document.createElement('div');
-            buttonsDiv.className = 'grid grid-cols-1 gap-2';
+            const container = document.getElementById('score-input-container');
+            if (!container || !team) return;
+            container.innerHTML = '';
+            const idx = team.selectedPlayerIndex || 0;
+            const m = team.members[idx];
+            const shot = (m.scores || []).length;
 
-            const controlsRow = document.createElement('div');
-            controlsRow.className = 'grid grid-cols-1 sm:grid-cols-2 gap-2';
+            const title = document.createElement('p');
+            title.className = 'text-center font-semibold text-stone-700 mb-2';
+            title.textContent = shot >= ARROWS_PER_PLAYER ? `${m.name} a tiré ses ${ARROWS_PER_PLAYER} flèches` : `Flèche ${shot + 1} sur ${ARROWS_PER_PLAYER} de ${m.name}`;
+            container.appendChild(title);
 
-            const hitButton = document.createElement('button');
-            hitButton.className = 'bg-green-600 hover:bg-green-500 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-colors disabled:opacity-50';
-            hitButton.innerText = 'LED allumée';
-            hitButton.disabled = hits >= 5;
-            hitButton.onclick = recordLaserHit;
-            controlsRow.appendChild(hitButton);
+            const grid = document.createElement('div');
+            grid.className = 'grid grid-cols-3 gap-2';
+            ARROW_VALUES.forEach((v) => {
+                const b = document.createElement('button');
+                b.className = `font-bold text-2xl py-4 rounded-lg shadow-md transition-colors disabled:opacity-40 ${arrowColor(v)}`;
+                b.textContent = v === 0 ? '0' : String(v);
+                if (v === 0) b.title = 'Flèche manquée';
+                b.disabled = shot >= ARROWS_PER_PLAYER;
+                b.onclick = () => recordArrow(v);
+                grid.appendChild(b);
+            });
+            container.appendChild(grid);
 
-            const missButton = document.createElement('button');
-            missButton.className = 'bg-stone-700 hover:bg-stone-600 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-colors';
-            missButton.innerText = 'LED éteinte';
-            missButton.onclick = recordLaserMiss;
-            controlsRow.appendChild(missButton);
-
-            buttonsDiv.appendChild(controlsRow);
-
-            const finishButton = document.createElement('button');
-            finishButton.className = 'bg-amber-600 hover:bg-amber-500 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-colors';
-            finishButton.innerText = hits >= 5 ? 'Valider les 5 LEDs' : 'Terminer la séquence';
-            finishButton.onclick = finishLaserRound;
-            buttonsDiv.appendChild(finishButton);
-
-            scoreInputContainer.appendChild(buttonsDiv);
+            const row = document.createElement('div');
+            row.className = 'grid grid-cols-2 gap-2 mt-3';
+            const undo = document.createElement('button');
+            undo.className = 'bg-stone-200 hover:bg-stone-300 text-stone-800 font-bold py-2 px-4 rounded-lg shadow transition-colors';
+            undo.textContent = 'Annuler la dernière';
+            undo.onclick = undoArrow;
+            row.appendChild(undo);
+            const finish = document.createElement('button');
+            finish.className = 'bg-amber-600 hover:bg-amber-500 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-colors';
+            finish.textContent = 'Terminer la volée';
+            finish.title = 'Les flèches non tirées comptent 0';
+            finish.onclick = finishRound;
+            row.appendChild(finish);
+            container.appendChild(row);
         };
-        
+
         // --- Rendu 3D du plateau (Three.js) ---
         const tileColors3D = { normal: 0xf5e6c8, normalAlt: 0xe9d3a6, bonus: 0x4ade80, malus: 0xf87171, start: 0x34d399, end: 0xfbbf24 };
         const TILE_HEIGHT = 0.26;
