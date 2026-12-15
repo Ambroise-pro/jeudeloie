@@ -1232,9 +1232,10 @@
 
         const makeTextSprite = (text, { fontSize = 56, color = '#1c1917', background = null, scale = 0.62 } = {}) => {
             const canvas = document.createElement('canvas');
-            canvas.width = 128;
-            canvas.height = 128;
+            canvas.width = 256;
+            canvas.height = 256;
             const ctx = canvas.getContext('2d');
+            ctx.scale(2, 2);
             if (background) {
                 ctx.fillStyle = background;
                 ctx.beginPath();
@@ -1247,24 +1248,32 @@
             ctx.textBaseline = 'middle';
             ctx.fillText(text, 64, 68);
             const texture = new THREE.CanvasTexture(canvas);
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.anisotropy = 8;
             const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
             const sprite = new THREE.Sprite(material);
             sprite.scale.set(scale, scale, scale);
             return sprite;
         };
 
-        const makeFlatLabel = (text, { fontSize = 120, color = '#57534e', size = 0.8 } = {}) => {
+        const makeFlatLabel = (text, { fontSize = 120, color = '#000000', size = 0.8 } = {}) => {
             const canvas = document.createElement('canvas');
-            canvas.width = 256;
-            canvas.height = 256;
+            canvas.width = 512;
+            canvas.height = 512;
             const ctx = canvas.getContext('2d');
+            ctx.scale(2, 2); // dessin en 256, rendu en 512 : texte net
             ctx.font = `800 ${fontSize}px sans-serif`;
-            ctx.fillStyle = color;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
+            ctx.lineJoin = 'round';
+            ctx.lineWidth = fontSize * 0.1;
+            ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+            ctx.strokeText(text, 128, 134);
+            ctx.fillStyle = color;
             ctx.fillText(text, 128, 134);
             const texture = new THREE.CanvasTexture(canvas);
-            texture.anisotropy = 4;
+            texture.colorSpace = THREE.SRGBColorSpace;
+            texture.anisotropy = 16;
             const mesh = new THREE.Mesh(
                 new THREE.PlaneGeometry(size, size),
                 new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
@@ -1330,7 +1339,7 @@
             texture.colorSpace = THREE.SRGBColorSpace;
             texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
             texture.repeat.set(repX, repY);
-            texture.anisotropy = 8;
+            texture.anisotropy = 16;
             return texture;
         };
 
@@ -1453,7 +1462,7 @@
         const ensureThreeScene = (container) => {
             if (!threeState) {
                 const renderer = new THREE.WebGLRenderer({ antialias: true });
-                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
                 renderer.shadowMap.enabled = true;
                 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
                 renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1556,7 +1565,7 @@
                 let label = String(tile.number);
                 if (tile.number === 1) label = 'Départ';
                 if (tile.number === boardSize) label = 'Arrivée';
-                const flat = makeFlatLabel(label, { fontSize: isEdge ? 62 : 110, size: 0.9 });
+                const flat = makeFlatLabel(label, { fontSize: isEdge ? 66 : 140, size: 0.95 });
                 flat.position.set(tile.x, TILE_TOP + 0.004, tile.z + (isEdge ? 0.28 : 0.12));
                 state.tileGroup.add(flat);
 
