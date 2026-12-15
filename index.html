@@ -179,6 +179,53 @@
         let userId = null;
         let gameId = null;
         let gameData = null;
+        let rawGameData = null; // données telles que stockées dans Firebase (noms chiffrés)
+
+        // ===== Chiffrement des noms (AES-GCM) =====
+        // La clé voyage uniquement dans le fragment (#...&k=...) du lien / QR code : le fragment
+        // n'est jamais envoyé au serveur, Firebase ne voit donc que des noms chiffrés.
+        let cryptoKey = null;
+        let keyString = null;
+        const encCache = new Map();
+        const ENC_RE = /enc1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g;
+        const toB64u = (bytes) => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+        const fromB64u = (str) => Uint8Array.from(atob(str.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+        const generateKeyString = () => toB64u(crypto.getRandomValues(new Uint8Array(32)));
+        const setCryptoKey = async (k) => {
+            encCache.clear();
+            keyString = k || null;
+            cryptoKey = k ? await crypto.subtle.importKey('raw', fromB64u(k), 'AES-GCM', false, ['encrypt', 'decrypt']) : null;
+        };
+        const encText = async (text) => {
+            if (!cryptoKey) throw new Error('no-key');
+            const iv = crypto.getRandomValues(new Uint8Array(12));
+            const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, cryptoKey, new TextEncoder().encode(text));
+            const token = `enc1.${toB64u(iv)}.${toB64u(ct)}`;
+            encCache.set(token, text);
+            return token;
+        };
+        const decToken = async (token) => {
+            if (encCache.has(token)) return;
+            try {
+                const [, iv, ct] = token.split('.');
+                const buf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromB64u(iv) }, cryptoKey, fromB64u(ct));
+                encCache.set(token, new TextDecoder().decode(buf));
+            } catch (e) { encCache.set(token, '🔒'); }
+        };
+        // Remplace (de façon synchrone) tout nom chiffré connu par son texte en clair.
+        const plain = (str) => typeof str === 'string' ? str.replace(ENC_RE, m => encCache.has(m) ? encCache.get(m) : '🔒') : str;
+        const decryptGameData = async (raw) => {
+            const tokens = new Set();
+            const collect = (v) => { if (typeof v === 'string') (v.match(ENC_RE) || []).forEach(t => tokens.add(t)); };
+            (raw.teams || []).forEach(t => { collect(t.name); collect(t.penaltyMessage); (t.members || []).forEach(m => collect(m.name)); });
+            (raw.roster || []).forEach(r => collect(r.name));
+            if (cryptoKey) await Promise.all([...tokens].map(decToken));
+            return {
+                ...raw,
+                teams: (raw.teams || []).map(t => ({ ...t, name: plain(t.name), penaltyMessage: plain(t.penaltyMessage), members: (t.members || []).map(m => ({ ...m, name: plain(m.name) })) })),
+                roster: raw.roster ? raw.roster.map(r => ({ ...r, name: plain(r.name) })) : raw.roster
+            };
+        };
         let currentPage = 'home';
         let unsubscribeFromGame = null;
         const teamColors = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#7f7f7f", "#bcbd22", "#17becf", "#aec7e8", "#ffbb78", "#98df8a", "#ff9896", "#c5b0d5", "#c49c94", "#f7b6d2", "#c7c7c7", "#dbdb8d", "#9edae5"];
@@ -236,10 +283,16 @@
             });
         };
 
-        const handleUrlHash = () => {
-            const hash = window.location.hash;
-            if (hash.startsWith('#game_id=')) {
-                gameId = hash.split('=')[1];
+        const handleUrlHash = async () => {
+            const params = new URLSearchParams(window.location.hash.slice(1));
+            if (params.get('game_id')) {
+                gameId = params.get('game_id');
+                const storeKey = `oie:key:${gameId}`;
+                let k = params.get('k');
+                try {
+                    if (k) localStorage.setItem(storeKey, k); else k = localStorage.getItem(storeKey);
+                    await setCryptoKey(k);
+                } catch (e) { console.error('Clé de chiffrement invalide', e); await setCryptoKey(null); }
                 listenToGameData();
             } else {
                 setPage('home');
@@ -251,9 +304,14 @@
                 unsubscribeFromGame();
             }
             const gameDocRef = db.collection('games').doc(gameId);
-            unsubscribeFromGame = gameDocRef.onSnapshot(doc => {
+            let snapSeq = 0;
+            unsubscribeFromGame = gameDocRef.onSnapshot(async doc => {
+                const seq = ++snapSeq;
                 if (doc.exists) {
-                    gameData = doc.data();
+                    rawGameData = doc.data();
+                    const decoded = await decryptGameData(rawGameData);
+                    if (seq !== snapSeq) return; // un snapshot plus récent est arrivé entre-temps
+                    gameData = decoded;
                     epsAutoSendIfFinished();
                     
                     const myTeam = gameData.teams.find(t => t.id === userId);
@@ -355,6 +413,8 @@
             const boardSize = parseInt(document.getElementById('board-size-select').value, 10);
             const newBoard = generateSpiralBoard(boardSize);
             const newGameId = generateRandomId();
+            await setCryptoKey(generateKeyString());
+            try { localStorage.setItem(`oie:key:${newGameId}`, keyString); } catch (e) {}
             const gameDocRef = db.collection('games').doc(newGameId);
             const newGameData = {
                 board: newBoard,
@@ -367,13 +427,13 @@
             const roster = epsRosterFor(epsSelectedClassId());
             if (roster) {
                 const f = EPS().focusSession && EPS().focusSession();
-                newGameData.roster = roster.students;
+                newGameData.roster = await Promise.all(roster.students.map(async st => ({ ...st, name: await encText(st.name) })));
                 newGameData.eps = { classId: roster.classId, className: roster.className, absent: roster.absent, date: (f && f.date) || EPS().today() };
             }
             try {
                 await gameDocRef.set(newGameData);
                 gameId = newGameId;
-                window.location.hash = `#game_id=${gameId}`;
+                window.location.hash = `#game_id=${gameId}&k=${keyString}`;
                 listenToGameData();
             } catch (e) {
                 console.error("Erreur de création:", e);
@@ -421,7 +481,11 @@
                 return;
             }
             
+            if (!cryptoKey) { showMessage("Lien incomplet : scannez à nouveau le QR code de l'enseignant (il contient la clé de chiffrement)."); return; }
             const teamName = `${player1Name} & ${player2Name}`;
+            const encTeamName = await encText(teamName);
+            const encP1 = await encText(player1Name);
+            const encP2 = await encText(player2Name);
 
             const gameDocRef = db.collection('games').doc(gameId);
             try {
@@ -443,12 +507,12 @@
                     }
                     const newTeam = {
                         id: userId,
-                        name: teamName,
+                        name: encTeamName,
                         position: 1,
                         selectedPlayerIndex: 0,
                         members: [
-                            { name: player1Name, studentId: player1Id, scores: [], hasSacrificed: false, totalPoints: 0, arrowsShot: 0 },
-                            { name: player2Name, studentId: player2Id, scores: [], hasSacrificed: false, totalPoints: 0, arrowsShot: 0 }
+                            { name: encP1, studentId: player1Id, scores: [], hasSacrificed: false, totalPoints: 0, arrowsShot: 0 },
+                            { name: encP2, studentId: player2Id, scores: [], hasSacrificed: false, totalPoints: 0, arrowsShot: 0 }
                         ],
                         penaltyMessage: null,
                         pendingPenalty: null,
@@ -479,7 +543,7 @@
             }
             const gameDocRef = db.collection('games').doc(gameId);
             const startTime = new Date().getTime();
-            const updatedTeams = gameData.teams.map(t => ({...t, lastArrowTimestamp: startTime }));
+            const updatedTeams = rawGameData.teams.map(t => ({...t, lastArrowTimestamp: startTime }));
 
             await gameDocRef.update({
                 status: 'playing',
@@ -760,7 +824,7 @@
                 }
                 targetTeam.penaltyMessage = penaltyText;
 
-                showMessage(`Vous avez sacrifié un tir pour pénaliser ${targetTeam.name}.`);
+                showMessage(`Vous avez sacrifié un tir pour pénaliser ${plain(targetTeam.name)}.`);
                 transaction.update(gameDocRef, { teams: teams });
             });
         };
@@ -845,7 +909,7 @@
                     document.getElementById('create-game-btn').onclick = createGame;
                     break;
                 case 'teacherSetup':
-                    const gameUrl = `${window.location.origin}${window.location.pathname}#game_id=${gameId}`;
+                    const gameUrl = `${window.location.origin}${window.location.pathname}#game_id=${gameId}${keyString ? `&k=${keyString}` : ''}`;
                     pageContent = `
                         <div class="flex h-screen w-screen overflow-hidden p-4 bg-stone-100 text-stone-800">
                             <div class="w-1/2 h-full flex flex-col p-2">
