@@ -123,7 +123,7 @@
                 <div>
                     <h4 class="font-bold text-lg flex items-center"><svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 mr-2 text-amber-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>Déroulement d'un tour</h4>
                     <p class="mt-1 pl-8">Chaque équipe est composée de <strong>2 joueurs</strong>. Les élèves se placent sur le <strong>pas de tir</strong> et tirent chacun <strong>3 flèches</strong>. Chaque flèche vaut <strong>0, 6, 7, 8, 9 ou 10 points</strong>.</p>
-                    <p class="mt-2 pl-8">On retient la <strong>meilleure flèche de chaque joueur</strong>. Elle vaut 0 case (0 pt), 1 case (6), 2 (7), 3 (8), 4 (9) ou 5 cases (10). L'équipe avance de la <strong>moyenne des deux</strong>, arrondie au-dessus (de 0 à 5 cases).</p>
+                    <p class="mt-2 pl-8">On retient la <strong>meilleure flèche de chaque joueur</strong> et l'équipe avance de la <strong>somme des deux</strong> : 1 point = 1 case. Par exemple 10 + 6 = <strong>16 cases</strong>.</p>
                 </div>
 
                 <div>
@@ -562,8 +562,6 @@
         // --- Règles du tir à l'arc ---
         const ARROW_VALUES = [0, 6, 7, 8, 9, 10];
         const ARROWS_PER_PLAYER = 3;
-        // Cases gagnées par la meilleure flèche d'un joueur ; l'équipe avance de la moyenne des deux (arrondie au-dessus).
-        const BEST_TO_CASES = { 0: 0, 6: 1, 7: 2, 8: 3, 9: 4, 10: 5 };
         const bestArrow = (m) => (m.scores && m.scores.length) ? Math.max(...m.scores) : 0;
 
         // Passe au joueur suivant quand le courant a tiré ses 3 flèches ; renvoie 'complete' si tout le monde a tiré.
@@ -576,9 +574,9 @@
 
         const handleEndOfRound = (team) => {
             const bests = team.members.map(bestArrow);
-            const hits = Math.ceil(bests.reduce((a, b) => a + BEST_TO_CASES[b], 0) / 2);
+            const hits = bests.reduce((a, b) => a + b, 0); // 1 point = 1 case : 10 + 6 = 16 cases
             const caseWord = hits > 1 ? 'cases' : 'case';
-            let finalMessage = `Volée terminée ! Meilleures flèches : ${bests.join(' et ')}. Vous avancez de ${hits} ${caseWord}.`;
+            let finalMessage = `Volée terminée ! Meilleures flèches : ${bests.join(' + ')}. Vous avancez de ${hits} ${caseWord}.`;
 
             const boardSize = gameData?.boardSize || 64;
             let newPosition = team.position + hits;
