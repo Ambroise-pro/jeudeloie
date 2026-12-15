@@ -1,0 +1,11 @@
+{
+  "id": "jeu-oie-tir-arc",
+  "name": "Jeu de l'oie - Tir à l'Arc",
+  "version": "1.0.0",
+  "icon": "🏹",
+  "description": "Jeu de l'oie en équipes de 2 pour la séance de Tir à l'Arc. Points, flèches et case atteinte partent automatiquement dans les fiches des élèves présents.",
+  "activity": "Tir à l'Arc",
+  "author": "Ambroise Le Pannérer",
+  "permissions": ["students", "results"],
+  "url": "https://jeudeloie.vercel.app/"
+}
