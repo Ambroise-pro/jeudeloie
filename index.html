@@ -132,6 +132,7 @@
                     <ul class="list-disc list-inside mt-2 space-y-1 pl-12">
                         <li><strong>Faire reculer de 10 cases</strong> une équipe adverse.</li>
                         <li><strong>Faire perdre un tir</strong> à un adversaire au prochain tour.</li>
+                        <li>Avec un style <strong>jeu vidéo</strong>, les pénalités deviennent des objets du jeu : banane 🍌 et bombe 💣 (karts), tonneau 🛢️ et noix de coco 🥥 (jungle), carapace 🐢 et plante carnivore 🌱 (plateforme), etc. Le premier fait toujours reculer de 10 cases, le second fait perdre une flèche.</li>
                     </ul>
                     <p class="mt-2 pl-8"><strong>Attention :</strong> une équipe ne peut pas recevoir plus de <strong>deux malus</strong> de sacrifice durant toute la partie.</p>
                 </div>
@@ -156,9 +157,7 @@
 
 
     <script type="module">
-        import * as THREE from 'three';
-        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-        import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+        import { renderBoard3D, themeOptionsHtml, getSacrifice } from './board3d.js';
 
         // Configuration de l'application
         const APP_ID = 'default-app-id';
@@ -427,6 +426,7 @@
                 boardSize: boardSize,
                 teams: [],
                 status: 'lobby',
+                theme: (document.getElementById('home-theme-select') || {}).value || DEFAULT_THEME,
                 mode: 'archery',
                 teacherId: userId,
                 history: [],
@@ -702,7 +702,27 @@
         // --- New Sacrifice Logic ---
         let sacrificeState = { action: null };
 
+        // Pénalités propres au style choisi (banane, tonneau, carapace…), sinon pénalités classiques.
+        const themeSacrifice = (themeId = currentTheme()) => getSacrifice(themeId);
+        const fillSacrifice = (text, teamName = '') => text.replace('{equipe}', teamName).replace(/\{perte\}/g, 'une flèche').replace(/\{quand\}/g, 'à la prochaine volée');
+        const applySacrificeTheme = () => {
+            const back = document.querySelector('[data-action="move_backward"]');
+            const lose = document.querySelector('[data-action="lose_arrow"]');
+            if (!back || !lose) return;
+            if (!back.dataset.original) { back.dataset.original = back.innerHTML; lose.dataset.original = lose.innerHTML; }
+            const sac = themeSacrifice();
+            if (sac) {
+                [[back, sac.back], [lose, sac.lose]].forEach(([btn, item]) => {
+                    btn.innerHTML = `<span class="font-bold">${item.icon} ${item.title}</span><span class="block text-sm text-stone-600">${fillSacrifice(item.desc)}</span>`;
+                });
+            } else {
+                back.innerHTML = back.dataset.original;
+                lose.innerHTML = lose.dataset.original;
+            }
+        };
+
         const openSacrificeModal = () => {
+            applySacrificeTheme();
             document.getElementById('sacrifice-step-1').classList.remove('hidden');
             document.getElementById('sacrifice-step-2').classList.add('hidden');
             document.getElementById('sacrifice-arrow-modal').classList.remove('hidden');
@@ -757,6 +777,12 @@
 
         const handleSacrificeConfirmation = (targetTeam) => {
             const actionText = sacrificeState.action === 'move_backward' ? 'faire reculer de 10 cases' : 'faire perdre une flèche';
+            const sac = themeSacrifice();
+            if (sac) {
+                const item = sacrificeState.action === 'move_backward' ? sac.back : sac.lose;
+                if (confirm(`${item.icon} ${item.title} sur l'équipe "${targetTeam.name}" ?`)) executeSacrifice(sacrificeState.action, targetTeam.id);
+                return;
+            }
             const confirmation = confirm(`Confirmez-vous vouloir ${actionText} l\'équipe "${targetTeam.name}" ?`);
 
             if (confirmation) {
@@ -804,10 +830,14 @@
                 let penaltyText = "";
                 if (actionType === 'move_backward') {
                     targetTeam.position = Math.max(1, targetTeam.position - 10);
-                    penaltyText = `L'équipe ${myTeam.name} vous a fait reculer de 10 cases !`;
+                    penaltyText = themeSacrifice(data.theme)
+                        ? fillSacrifice(themeSacrifice(data.theme).back.msg, myTeam.name)
+                        : `L'équipe ${myTeam.name} vous a fait reculer de 10 cases !`;
                 } else if (actionType === 'lose_arrow') {
                     targetTeam.pendingPenalty = 'lose_arrow';
-                    penaltyText = `L'équipe ${myTeam.name} vous a fait perdre une flèche pour la prochaine volée.`;
+                    penaltyText = themeSacrifice(data.theme)
+                        ? fillSacrifice(themeSacrifice(data.theme).lose.msg, myTeam.name)
+                        : `L'équipe ${myTeam.name} vous a fait perdre une flèche pour la prochaine volée.`;
                 }
                 targetTeam.penaltyMessage = penaltyText;
 
@@ -882,6 +912,12 @@
                                         <option value="89">Grand (89 cases)</option>
                                     </select>
                                 </div>
+                                <div>
+                                    <label for="home-theme-select" class="block text-sm font-medium text-stone-700 mb-1">Style du plateau :</label>
+                                    <select id="home-theme-select" class="mt-1 block w-full rounded-md border-stone-300 shadow-sm p-3">
+                                        ${themeOptionsHtml(DEFAULT_THEME)}
+                                    </select>
+                                </div>
                                 ${EPS() ? `<div>
                                     <label for="eps-class-select" class="block text-sm font-medium text-stone-700 mb-1">Classe (élèves absents exclus) :</label>
                                     <select id="eps-class-select" class="mt-1 block w-full rounded-md border-stone-300 shadow-sm p-2 border">
@@ -911,6 +947,7 @@
                                     </label>
                                 </div>
                                 <p class="board-hint">Glisser pour tourner le plateau 3D · molette pour zoomer</p>
+                                ${themeSelectHtml()}
                             </div>
                             <div class="w-1/2 h-full flex flex-col p-2 overflow-y-auto">
                                 <h2 class="text-3xl font-bold mb-4 text-amber-700 text-center">Interface du Professeur</h2>
@@ -941,6 +978,7 @@
                     };
                     document.getElementById('show-names-checkbox').addEventListener('change', () => renderGameBoard(gameData.board, gameData.teams));
                     generateQRCode(gameUrl);
+                    bindThemeSelect();
                     renderTeamList(gameData.teams);
                     renderGameBoard(gameData.board, gameData.teams);
                     break;
@@ -959,6 +997,7 @@
                                     </label>
                                 </div>
                                 <p class="board-hint">Glisser pour tourner le plateau 3D · molette pour zoomer</p>
+                                ${themeSelectHtml()}
                             </div>
                             <div class="w-1/2 h-full flex flex-col p-2 overflow-y-auto">
                                 <div class="bg-white p-4 rounded-xl shadow-lg mb-4">
@@ -980,6 +1019,7 @@
                     const epsBtn = document.getElementById('eps-send-btn');
                     if (epsBtn) epsBtn.onclick = () => { const n = epsSendResults((gameData.teams || []).some(t => t.position >= (gameData.boardSize || 64))); showMessage(n ? `Classement envoyé au carnet de bord (${n} élèves).` : 'Aucun résultat à envoyer.'); };
                     renderGameTeams(teacherTeams);
+                    bindThemeSelect();
                     renderGameBoard(teacherBoard, teacherTeams);
                     break;
                 case 'studentGame':
@@ -1010,7 +1050,7 @@
                                     <div id="player-scores"></div>
                                     <div id="score-input-container" class="mt-4"></div>
                                     <button id="sacrifice-arrow-btn" class="mt-4 w-full bg-red-700 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg shadow-md transition-colors">
-                                        Sacrifier une flèche
+                                        ${themeSacrifice() ? `${themeSacrifice().back.icon} ${themeSacrifice().lose.icon} Lancer un objet` : 'Sacrifier une flèche'}
                                     </button>
                                 </div>
                             `;
@@ -1222,630 +1262,28 @@
             container.appendChild(row);
         };
 
-        // --- Rendu 3D du plateau (Three.js) ---
-        const tileColors3D = { normal: 0xffd3e6, normalAlt: 0xbff3ee, bonus: 0x5cf2a6, malus: 0xff5a7e, start: 0x4ee6ff, end: 0xffc24a };
-        const TILE_HEIGHT = 0.26;
-        const TILE_TOP = TILE_HEIGHT / 2;
-        let threeState = null;
-
-        const makeTextSprite = (text, { fontSize = 56, color = '#1c1917', background = null, scale = 0.62 } = {}) => {
-            const canvas = document.createElement('canvas');
-            canvas.width = 256;
-            canvas.height = 256;
-            const ctx = canvas.getContext('2d');
-            ctx.scale(2, 2);
-            if (background) {
-                ctx.fillStyle = background;
-                ctx.beginPath();
-                ctx.roundRect ? ctx.roundRect(4, 4, 120, 120, 16) : ctx.rect(4, 4, 120, 120);
-                ctx.fill();
-            }
-            ctx.font = `bold ${fontSize}px sans-serif`;
-            ctx.fillStyle = color;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(text, 64, 68);
-            const texture = new THREE.CanvasTexture(canvas);
-            texture.colorSpace = THREE.SRGBColorSpace;
-            texture.anisotropy = 8;
-            const material = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
-            const sprite = new THREE.Sprite(material);
-            sprite.scale.set(scale, scale, scale);
-            return sprite;
-        };
-
-        const makeFlatLabel = (text, { fontSize = 120, color = '#000000', size = 0.8 } = {}) => {
-            const canvas = document.createElement('canvas');
-            canvas.width = 512;
-            canvas.height = 512;
-            const ctx = canvas.getContext('2d');
-            ctx.scale(2, 2); // dessin en 256, rendu en 512 : texte net
-            ctx.font = `800 ${fontSize}px sans-serif`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.lineJoin = 'round';
-            ctx.lineWidth = fontSize * 0.1;
-            ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-            ctx.strokeText(text, 128, 134);
-            ctx.fillStyle = color;
-            ctx.fillText(text, 128, 134);
-            const texture = new THREE.CanvasTexture(canvas);
-            texture.colorSpace = THREE.SRGBColorSpace;
-            texture.anisotropy = 16;
-            const mesh = new THREE.Mesh(
-                new THREE.PlaneGeometry(size, size),
-                new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false })
-            );
-            mesh.rotation.x = -Math.PI / 2;
-            return mesh;
-        };
-
-        // --- Bois procédural (planches, veines, nœuds) ---
-        let woodCanvas = null;
-        const getWoodCanvas = () => {
-            if (woodCanvas) return woodCanvas;
-            const w = 512, h = 512, planks = 5, ph = h / planks;
-            const canvas = document.createElement('canvas');
-            canvas.width = w; canvas.height = h;
-            const ctx = canvas.getContext('2d');
-            const tones = ['#b9803f', '#a87034', '#c28b4a', '#9c6a33', '#b57a3b', '#a9733a'];
-            for (let p = 0; p < planks; p++) {
-                const y0 = p * ph;
-                ctx.fillStyle = tones[Math.floor(Math.random() * tones.length)];
-                ctx.fillRect(0, y0, w, ph);
-                // Veines
-                for (let i = 0; i < 70; i++) {
-                    const y = y0 + Math.random() * ph;
-                    const amp = 0.8 + Math.random() * 2.5, freq = 0.01 + Math.random() * 0.03, phase = Math.random() * 6;
-                    ctx.strokeStyle = Math.random() < 0.7 ? `rgba(60,30,10,${0.06 + Math.random() * 0.2})` : `rgba(255,220,160,${0.05 + Math.random() * 0.1})`;
-                    ctx.lineWidth = 0.5 + Math.random() * 1.6;
-                    ctx.beginPath();
-                    for (let x = 0; x <= w; x += 12) {
-                        const yy = y + Math.sin(x * freq + phase) * amp;
-                        x === 0 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
-                    }
-                    ctx.stroke();
-                }
-                // Nœud occasionnel
-                if (Math.random() < 0.7) {
-                    const kx = 40 + Math.random() * (w - 80), ky = y0 + ph * (0.3 + Math.random() * 0.4);
-                    for (let r = 14; r > 1; r -= 3) {
-                        ctx.strokeStyle = `rgba(50,22,8,${0.25 + (14 - r) * 0.04})`;
-                        ctx.lineWidth = 1.2;
-                        ctx.beginPath();
-                        ctx.ellipse(kx, ky, r * 1.8, r * 0.7, 0, 0, Math.PI * 2);
-                        ctx.stroke();
-                    }
-                    ctx.fillStyle = 'rgba(40,18,6,0.6)';
-                    ctx.beginPath(); ctx.ellipse(kx, ky, 3, 1.5, 0, 0, Math.PI * 2); ctx.fill();
-                }
-                // Joint bout à bout
-                const jx = Math.random() * w;
-                ctx.fillStyle = 'rgba(30,14,5,0.55)';
-                ctx.fillRect(jx, y0, 2.5, ph);
-                // Joint entre planches
-                ctx.fillStyle = 'rgba(25,12,4,0.8)';
-                ctx.fillRect(0, y0, w, 3);
-                ctx.fillStyle = 'rgba(255,230,180,0.18)';
-                ctx.fillRect(0, y0 + 3, w, 1.5);
-            }
-            woodCanvas = canvas;
-            return canvas;
-        };
-        const makeWoodTexture = (repX, repY) => {
-            const texture = new THREE.CanvasTexture(getWoodCanvas());
-            texture.colorSpace = THREE.SRGBColorSpace;
-            texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-            texture.repeat.set(repX, repY);
-            texture.anisotropy = 16;
-            return texture;
-        };
-
-        // --- Nuages ---
-        const makePuffTexture = () => {
-            const canvas = document.createElement('canvas');
-            canvas.width = canvas.height = 128;
-            const ctx = canvas.getContext('2d');
-            const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-            g.addColorStop(0, 'rgba(255,255,255,0.95)');
-            g.addColorStop(0.5, 'rgba(255,255,255,0.55)');
-            g.addColorStop(1, 'rgba(255,255,255,0)');
-            ctx.fillStyle = g;
-            ctx.fillRect(0, 0, 128, 128);
-            return new THREE.CanvasTexture(canvas);
-        };
-        const makeCloud = (size, puffTex) => {
-            const cloud = new THREE.Group();
-            const count = 8 + Math.floor(Math.random() * 6);
-            for (let i = 0; i < count; i++) {
-                const t = i / (count - 1) - 0.5;
-                const lower = Math.random() < 0.35;
-                const mat = new THREE.SpriteMaterial({
-                    map: puffTex, transparent: true, depthWrite: false, fog: false,
-                    color: lower ? 0xb06cc0 : 0xffc6a8, opacity: 0.8 + Math.random() * 0.15
-                });
-                const puff = new THREE.Sprite(mat);
-                const s = size * (0.55 + Math.random() * 0.6) * (1 - Math.abs(t) * 0.7);
-                puff.scale.set(s * 1.3, s, 1);
-                puff.position.set(t * size * 2.2 + (Math.random() - 0.5) * size * 0.3, (lower ? -0.12 : 0.1 + Math.random() * 0.25) * size, (Math.random() - 0.5) * size * 0.4);
-                cloud.add(puff);
-            }
-            return cloud;
-        };
-
-        // --- Ambiance Vice City : palmiers, soleil couchant ---
-        const makePalm = (height) => {
-            const palm = new THREE.Group();
-            const trunkMat = new THREE.MeshStandardMaterial({ color: 0x8a6a4a, roughness: 0.9 });
-            const segs = 7, lean = 0.25 + Math.random() * 0.35, dir = Math.random() * Math.PI * 2;
-            let x = 0, y = 0, z = 0;
-            for (let i = 0; i < segs; i++) {
-                const h = height / segs;
-                const r = 0.13 - i * 0.008;
-                const seg = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.92, r, h * 1.02, 8), trunkMat);
-                const k = (i / segs) ** 2 * lean;
-                const nx = Math.cos(dir) * k * height * 0.35, nz = Math.sin(dir) * k * height * 0.35;
-                seg.position.set((x + nx) / 2, y + h / 2, (z + nz) / 2);
-                seg.castShadow = true;
-                palm.add(seg);
-                x = nx; z = nz; y += h;
-            }
-            const leafMat = new THREE.MeshStandardMaterial({ color: 0x2f8f46, roughness: 0.8, side: THREE.DoubleSide, flatShading: true });
-            const fronds = 8;
-            for (let i = 0; i < fronds; i++) {
-                const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.22, height * 0.55, 4, 1, true), leafMat);
-                leaf.scale.set(1, 1, 0.18);
-                const pivot = new THREE.Group();
-                pivot.position.set(x, y, z);
-                pivot.rotation.y = (i / fronds) * Math.PI * 2 + Math.random() * 0.3;
-                leaf.position.set(0, 0, height * 0.24);
-                leaf.rotation.x = Math.PI / 2 + 0.45 + Math.random() * 0.25; // retombée des palmes
-                leaf.castShadow = true;
-                pivot.add(leaf);
-                palm.add(pivot);
-            }
-            const coco = new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), new THREE.MeshStandardMaterial({ color: 0x5a3a1a }));
-            coco.position.set(x, y - 0.12, z);
-            palm.add(coco);
-            return palm;
-        };
-        const makeSunSprite = () => {
-            const canvas = document.createElement('canvas');
-            canvas.width = canvas.height = 256;
-            const ctx = canvas.getContext('2d');
-            const glow = ctx.createRadialGradient(128, 128, 40, 128, 128, 128);
-            glow.addColorStop(0, 'rgba(255,200,90,0.9)');
-            glow.addColorStop(1, 'rgba(255,90,120,0)');
-            ctx.fillStyle = glow;
-            ctx.fillRect(0, 0, 256, 256);
-            const disc = ctx.createLinearGradient(0, 70, 0, 186);
-            disc.addColorStop(0, '#fff3a0');
-            disc.addColorStop(1, '#ff5f8f');
-            ctx.fillStyle = disc;
-            ctx.beginPath(); ctx.arc(128, 128, 58, 0, Math.PI * 2); ctx.fill();
-            // Bandes horizontales façon rétro
-            ctx.globalCompositeOperation = 'destination-out';
-            for (let i = 0; i < 6; i++) ctx.fillRect(0, 140 + i * 9, 256, 2 + i * 0.8);
-            const texture = new THREE.CanvasTexture(canvas);
-            texture.colorSpace = THREE.SRGBColorSpace;
-            return new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthWrite: false, fog: false }));
-        };
-
-        const makeSkyTexture = () => {
-            const canvas = document.createElement('canvas');
-            canvas.width = 2;
-            canvas.height = 256;
-            const ctx = canvas.getContext('2d');
-            const gradient = ctx.createLinearGradient(0, 0, 0, 256);
-            gradient.addColorStop(0, '#1b0b3a');
-            gradient.addColorStop(0.3, '#5b1a8c');
-            gradient.addColorStop(0.55, '#e0407e');
-            gradient.addColorStop(0.78, '#ff8a3d');
-            gradient.addColorStop(1, '#ffd36b');
-            ctx.fillStyle = gradient;
-            ctx.fillRect(0, 0, 2, 256);
-            const texture = new THREE.CanvasTexture(canvas);
-            texture.colorSpace = THREE.SRGBColorSpace;
-            return texture;
-        };
-
-        const makePawnGeometry = () => {
-            const profile = [
-                [0.00, 0.00], [0.20, 0.00], [0.22, 0.04], [0.17, 0.09], [0.11, 0.20],
-                [0.09, 0.30], [0.14, 0.34], [0.14, 0.38], [0.07, 0.40], [0.10, 0.46],
-                [0.09, 0.52], [0.05, 0.57], [0.00, 0.58]
-            ].map(([r, y]) => new THREE.Vector2(r, y));
-            return new THREE.LatheGeometry(profile, 24);
-        };
-
-        const makeSpecialMarker = (type) => {
-            if (type === 'bonus') {
-                return new THREE.Mesh(new THREE.OctahedronGeometry(0.2), new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x166534, roughness: 0.25, metalness: 0.2 }));
-            }
-            if (type === 'malus') {
-                return new THREE.Mesh(new THREE.TetrahedronGeometry(0.24), new THREE.MeshStandardMaterial({ color: 0xef4444, emissive: 0x7f1d1d, roughness: 0.3, metalness: 0.2 }));
-            }
-            if (type === 'end') {
-                return new THREE.Mesh(new THREE.IcosahedronGeometry(0.22), new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xa16207, roughness: 0.2, metalness: 0.6 }));
-            }
-            return null;
-        };
-
-        const layoutBoardTiles = (board, boardSize) => {
-            const positions = [];
-            let x = 0, z = 0;
-            const step = 1.15;
-            let direction = 3;
-            let stepsInCurrentDirection = 0;
-            const segments = boardSize === 89
-                ? [11, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1]
-                : [9, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
-            let segmentIndex = 0;
-            let countToChange = segments[segmentIndex];
-
-            for (let i = 0; i < boardSize; i++) {
-                const caseNumber = i + 1;
-                const squareData = board.find(s => s.number === caseNumber);
-                positions.push({ number: caseNumber, type: squareData ? squareData.type : 'normal', x, z });
-
-                switch (direction) {
-                    case 1: z -= step; break; // Up
-                    case 2: x += step; break; // Right
-                    case 3: z += step; break; // Down
-                    case 4: x -= step; break; // Left
-                }
-
-                stepsInCurrentDirection++;
-                if (stepsInCurrentDirection === countToChange) {
-                    stepsInCurrentDirection = 0;
-                    direction = direction === 1 ? 4 : direction - 1;
-                    segmentIndex++;
-                    if (segmentIndex < segments.length) {
-                        countToChange = segments[segmentIndex];
-                    }
-                }
-            }
-            return positions;
-        };
-
-        const resizeThreeRenderer = (container) => {
-            if (!threeState || !container) return;
-            const width = container.clientWidth || 300;
-            const height = container.clientHeight || 300;
-            threeState.renderer.setSize(width, height, false);
-            threeState.camera.aspect = width / height;
-            threeState.camera.updateProjectionMatrix();
-        };
-
-        const ensureThreeScene = (container) => {
-            if (!threeState) {
-                const renderer = new THREE.WebGLRenderer({ antialias: true });
-                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 3));
-                renderer.shadowMap.enabled = true;
-                renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-                renderer.toneMapping = THREE.ACESFilmicToneMapping;
-                renderer.toneMappingExposure = 1.12;
-                renderer.outputColorSpace = THREE.SRGBColorSpace;
-
-                const scene = new THREE.Scene();
-                scene.background = makeSkyTexture();
-                scene.fog = new THREE.Fog(0xff8f6b, 40, 140);
-                const cloudGroup = new THREE.Group();
-                scene.add(cloudGroup);
-
-                const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 500);
-                const controls = new OrbitControls(camera, renderer.domElement);
-                controls.enableDamping = true;
-                controls.dampingFactor = 0.08;
-                controls.minDistance = 4;
-                controls.maxDistance = 60;
-                controls.maxPolarAngle = Math.PI / 2.1;
-
-                scene.add(new THREE.HemisphereLight(0xffd6e8, 0x4a2a6a, 1.35));
-                const rimLight = new THREE.DirectionalLight(0x4ee6ff, 0.5);
-                rimLight.position.set(-15, 10, 20);
-                scene.add(rimLight);
-                const sun = new THREE.DirectionalLight(0xffa35c, 2.0);
-                sun.position.set(12, 22, 8);
-                sun.castShadow = true;
-                sun.shadow.mapSize.set(2048, 2048);
-                sun.shadow.bias = -0.0004;
-                scene.add(sun);
-                scene.add(sun.target);
-
-                const tileGroup = new THREE.Group();
-                const pawnGroup = new THREE.Group();
-                scene.add(tileGroup);
-                scene.add(pawnGroup);
-
-                threeState = { renderer, scene, camera, controls, sun, cloudGroup, tileGroup, pawnGroup, floaters: [], boardSize: null, pawnStates: new Map() };
-
-                const clock = new THREE.Clock();
-                const animate = () => {
-                    requestAnimationFrame(animate);
-                    if (!threeState.renderer.domElement.isConnected) return;
-                    const t = clock.getElapsedTime();
-                    threeState.pawnStates.forEach((p) => {
-                        p.current.x += (p.target.x - p.current.x) * 0.12;
-                        p.current.z += (p.target.z - p.current.z) * 0.12;
-                        const remaining = Math.hypot(p.target.x - p.current.x, p.target.z - p.current.z);
-                        const hop = Math.min(remaining, 1) * 0.55 * Math.abs(Math.sin(t * 9));
-                        p.mesh.position.set(p.current.x, TILE_TOP + hop, p.current.z);
-                        if (p.ring) p.ring.rotation.z = t * 1.5;
-                    });
-                    const dt = t - (threeState.lastT || t);
-                    threeState.lastT = t;
-                    threeState.cloudGroup.children.forEach((c) => {
-                        c.position.x += c.userData.speed * dt;
-                        if (c.position.x > c.userData.limit) c.position.x = -c.userData.limit;
-                    });
-                    (threeState.neons || []).forEach((n, i) => {
-                        n.material.opacity = 0.35 + 0.15 * Math.sin(t * 3 + i);
-                    });
-                    threeState.floaters.forEach((f) => {
-                        f.mesh.rotation.y = t * 1.2 + f.phase;
-                        f.mesh.position.y = TILE_TOP + 0.5 + Math.sin(t * 2 + f.phase) * 0.07;
-                    });
-                    threeState.controls.update();
-                    threeState.renderer.render(threeState.scene, threeState.camera);
-                };
-                animate();
-
-                window.addEventListener('resize', () => resizeThreeRenderer(threeState.renderer.domElement.parentElement));
-            }
-
-            if (threeState.renderer.domElement.parentElement !== container) {
-                container.appendChild(threeState.renderer.domElement);
-            }
-            resizeThreeRenderer(container);
-            return threeState;
-        };
-
-        const buildBoardTiles = (positions, boardSize) => {
-            const state = threeState;
-            while (state.tileGroup.children.length) {
-                state.tileGroup.remove(state.tileGroup.children[0]);
-            }
-            state.floaters = [];
-
-            const geometry = new RoundedBoxGeometry(1, TILE_HEIGHT, 1, 3, 0.07);
-            positions.forEach((tile) => {
-                const special = tile.type !== 'normal';
-                const baseColor = special ? tileColors3D[tile.type] : (tile.number % 2 ? tileColors3D.normal : tileColors3D.normalAlt);
-                const material = new THREE.MeshStandardMaterial({
-                    color: baseColor,
-                    roughness: 0.55,
-                    metalness: 0.05,
-                    emissive: special ? baseColor : 0x000000,
-                    emissiveIntensity: special ? 0.3 : 0
-                });
-                const mesh = new THREE.Mesh(geometry, material);
-                mesh.position.set(tile.x, 0, tile.z);
-                mesh.castShadow = true;
-                mesh.receiveShadow = true;
-                state.tileGroup.add(mesh);
-
-                const isEdge = tile.number === 1 || tile.number === boardSize;
-                let label = String(tile.number);
-                if (tile.number === 1) label = 'Départ';
-                if (tile.number === boardSize) label = 'Arrivée';
-                const flat = makeFlatLabel(label, { fontSize: isEdge ? 66 : 140, size: 0.95 });
-                flat.position.set(tile.x, TILE_TOP + 0.004, tile.z + (isEdge ? 0.28 : 0.12));
-                state.tileGroup.add(flat);
-
-                const marker = makeSpecialMarker(tile.type);
-                if (marker) {
-                    marker.castShadow = true;
-                    marker.position.set(tile.x, TILE_TOP + 0.5, tile.z - 0.05);
-                    state.tileGroup.add(marker);
-                    state.floaters.push({ mesh: marker, phase: tile.number });
-                }
-            });
-
-            const box = new THREE.Box3().setFromObject(state.tileGroup);
-            const center = box.getCenter(new THREE.Vector3());
-            const size = box.getSize(new THREE.Vector3());
-            const maxDim = Math.max(size.x, size.z, 1);
-
-            // Plateau laqué sombre bordé de néons (ambiance Vice City)
-            const bw = size.x + 1.6, bd = size.z + 1.6;
-            const slab = new THREE.Mesh(
-                new RoundedBoxGeometry(bw, 0.5, bd, 3, 0.1),
-                new THREE.MeshStandardMaterial({ color: 0x1c1030, roughness: 0.25, metalness: 0.5 })
-            );
-            slab.position.set(center.x, -TILE_TOP - 0.25 + 0.02, center.z);
-            slab.castShadow = true;
-            slab.receiveShadow = true;
-            state.tileGroup.add(slab);
-
-            const rimH = 0.3, rimW = 0.34, slabTop = -TILE_TOP + 0.02;
-            const rimMat = new THREE.MeshStandardMaterial({ color: 0x120a20, roughness: 0.3, metalness: 0.6 });
-            state.neons = [];
-            const addRim = (w, d, x, z, neonColor) => {
-                const bar = new THREE.Mesh(new RoundedBoxGeometry(w, rimH, d, 3, 0.06), rimMat);
-                bar.position.set(x, slabTop + rimH / 2 - 0.02, z);
-                bar.castShadow = bar.receiveShadow = true;
-                state.tileGroup.add(bar);
-                // Tube néon + halo
-                const tw = w > d ? w - 0.1 : 0.07, td = w > d ? 0.07 : d - 0.1;
-                const tube = new THREE.Mesh(new THREE.BoxGeometry(tw, 0.05, td), new THREE.MeshBasicMaterial({ color: neonColor }));
-                tube.position.set(x, slabTop + rimH + 0.005, z);
-                state.tileGroup.add(tube);
-                const halo = new THREE.Mesh(new THREE.BoxGeometry(tw + 0.25, 0.14, td + 0.25), new THREE.MeshBasicMaterial({ color: neonColor, transparent: true, opacity: 0.4, blending: THREE.AdditiveBlending, depthWrite: false }));
-                halo.position.copy(tube.position);
-                state.tileGroup.add(halo);
-                state.neons.push(halo);
-            };
-            addRim(bw, rimW, center.x, center.z + bd / 2 - rimW / 2, 0xff2fb3);
-            addRim(bw, rimW, center.x, center.z - bd / 2 + rimW / 2, 0xff2fb3);
-            addRim(rimW, bd - rimW * 2 + 0.1, center.x + bw / 2 - rimW / 2, center.z, 0x2ff3ff);
-            addRim(rimW, bd - rimW * 2 + 0.1, center.x - bw / 2 + rimW / 2, center.z, 0x2ff3ff);
-
-            // Plage de sable et océan
-            const groundY = -TILE_TOP - 0.5;
-            const sand = new THREE.Mesh(
-                new THREE.CircleGeometry(maxDim * 1.9, 64),
-                new THREE.MeshStandardMaterial({ color: 0xf2d0a0, roughness: 1 })
-            );
-            sand.rotation.x = -Math.PI / 2;
-            sand.position.set(center.x, groundY + 0.01, center.z);
-            sand.receiveShadow = true;
-            state.tileGroup.add(sand);
-            const ocean = new THREE.Mesh(
-                new THREE.CircleGeometry(maxDim * 9, 64),
-                new THREE.MeshStandardMaterial({ color: 0x168fa8, roughness: 0.12, metalness: 0.45, emissive: 0x3a0f3a, emissiveIntensity: 0.25 })
-            );
-            ocean.rotation.x = -Math.PI / 2;
-            ocean.position.set(center.x, groundY - 0.05, center.z);
-            ocean.receiveShadow = true;
-            state.tileGroup.add(ocean);
-
-            // Palmiers autour du plateau
-            let palms = 0, tries = 0;
-            while (palms < 22 && tries < 500) {
-                tries++;
-                const ang = Math.random() * Math.PI * 2;
-                const rad = maxDim * (0.62 + Math.random() * 1.15);
-                const x = center.x + Math.cos(ang) * rad, z = center.z + Math.sin(ang) * rad;
-                if (Math.abs(x - center.x) < bw / 2 + 0.6 && Math.abs(z - center.z) < bd / 2 + 0.6) continue;
-                if (Math.hypot(x - center.x, z - center.z) > maxDim * 1.8) continue;
-                if (z > center.z + bd / 2 && Math.abs(x - center.x) < bw * 0.75) continue; // pas devant la caméra
-                const palm = makePalm(2.6 + Math.random() * 2.2);
-                palm.position.set(x, groundY, z);
-                state.tileGroup.add(palm);
-                palms++;
-            }
-
-            // Soleil couchant à l'horizon, derrière le plateau
-            const sunSprite = makeSunSprite();
-            sunSprite.scale.set(maxDim * 2.4, maxDim * 2.4, 1);
-            sunSprite.position.set(center.x, maxDim * 0.55, center.z - maxDim * 6);
-            state.tileGroup.add(sunSprite);
-
-            // Nuages (hors de tileGroup : reconstruits ici selon la taille du plateau)
-            while (state.cloudGroup.children.length) state.cloudGroup.remove(state.cloudGroup.children[0]);
-            const puffTex = state.puffTex || (state.puffTex = makePuffTexture());
-            const R = maxDim * 3.5;
-            for (let i = 0; i < 12; i++) {
-                const cloud = makeCloud(maxDim * (0.35 + Math.random() * 0.35), puffTex);
-                cloud.position.set((Math.random() * 2 - 1) * R, maxDim * (0.55 + Math.random() * 0.9), -R * 0.3 - Math.random() * R * 0.9);
-                cloud.userData = { speed: 0.15 + Math.random() * 0.25, limit: R };
-                state.cloudGroup.add(cloud);
-            }
-            state.cloudGroup.position.set(center.x, 0, center.z);
-            state.scene.fog.near = maxDim * 2.5;
-            state.scene.fog.far = maxDim * 9;
-
-            // Ombres couvrant tout le plateau
-            const half = maxDim * 0.8;
-            const cam = state.sun.shadow.camera;
-            cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
-            cam.near = 1; cam.far = maxDim * 4;
-            cam.updateProjectionMatrix();
-            state.sun.target.position.copy(center);
-            state.sun.position.set(center.x + maxDim * 0.5, maxDim * 1.0, center.z - maxDim * 0.9);
-
-            state.camera.position.set(center.x, maxDim * 0.68, center.z + maxDim * 1.2);
-            state.controls.target.copy(center);
-            state.controls.update();
-        };
-
-        const updatePawns = (teams, positions, showNames) => {
-            const state = threeState;
-            const byTile = new Map();
-            teams.forEach((team) => {
-                const num = Math.min(Math.max(team.position, 1), positions.length);
-                if (!byTile.has(num)) byTile.set(num, []);
-                byTile.get(num).push(team);
-            });
-
-            const pawnGeometry = state.pawnGeometry || (state.pawnGeometry = makePawnGeometry());
-            const seenIds = new Set();
-            teams.forEach((team, index) => {
-                seenIds.add(team.id);
-                const num = Math.min(Math.max(team.position, 1), positions.length);
-                const tile = positions[num - 1];
-                const siblings = byTile.get(num);
-                const siblingIndex = siblings.indexOf(team);
-                const offsetRadius = siblings.length > 1 ? 0.28 : 0;
-                const angle = (siblingIndex / siblings.length) * Math.PI * 2;
-                const targetX = tile.x + Math.cos(angle) * offsetRadius;
-                const targetZ = tile.z + Math.sin(angle) * offsetRadius;
-                const color = teamColors[index % teamColors.length];
-
-                let pawnState = state.pawnStates.get(team.id);
-                if (!pawnState) {
-                    const material = new THREE.MeshStandardMaterial({ color, roughness: 0.35, metalness: 0.15 });
-                    const mesh = new THREE.Mesh(pawnGeometry, material);
-                    mesh.castShadow = true;
-                    mesh.position.set(targetX, TILE_TOP, targetZ);
-                    state.pawnGroup.add(mesh);
-                    pawnState = { mesh, current: { x: targetX, z: targetZ }, target: { x: targetX, z: targetZ }, label: null, ring: null, isMine: false };
-                    state.pawnStates.set(team.id, pawnState);
-                }
-                pawnState.target.x = targetX;
-                pawnState.target.z = targetZ;
-                pawnState.mesh.material.color.set(color);
-
-                const isMine = team.id === userId;
-                if (isMine !== pawnState.isMine) {
-                    pawnState.mesh.scale.setScalar(isMine ? 1.35 : 1);
-                    pawnState.mesh.material.emissive = new THREE.Color(isMine ? 0x554400 : 0x000000);
-                    if (isMine) {
-                        const ring = new THREE.Mesh(
-                            new THREE.TorusGeometry(0.3, 0.025, 8, 40),
-                            new THREE.MeshBasicMaterial({ color: 0xfacc15 })
-                        );
-                        ring.rotation.x = -Math.PI / 2;
-                        ring.position.y = 0.03;
-                        pawnState.mesh.add(ring);
-                        pawnState.ring = ring;
-                    } else if (pawnState.ring) {
-                        pawnState.mesh.remove(pawnState.ring);
-                        pawnState.ring = null;
-                    }
-                    pawnState.isMine = isMine;
-                }
-
-                if (showNames) {
-                    if (!pawnState.label) {
-                        const sprite = makeTextSprite(team.name, { fontSize: 34, background: 'rgba(0,0,0,0.75)', color: '#ffffff', scale: 0.85 });
-                        sprite.position.set(0, 0.85, 0);
-                        pawnState.mesh.add(sprite);
-                        pawnState.label = sprite;
-                    }
-                } else if (pawnState.label) {
-                    pawnState.mesh.remove(pawnState.label);
-                    pawnState.label = null;
-                }
-            });
-
-            Array.from(state.pawnStates.keys()).forEach((id) => {
-                if (!seenIds.has(id)) {
-                    const pawnState = state.pawnStates.get(id);
-                    state.pawnGroup.remove(pawnState.mesh);
-                    state.pawnStates.delete(id);
-                }
-            });
-        };
-
+        // --- Plateau 3D (module board3d.js) : style choisi par l'enseignant ---
+        const DEFAULT_THEME = 'vice';
+        const currentTheme = () => (gameData && gameData.theme) || DEFAULT_THEME;
         const renderGameBoard = (board, teams) => {
-            const container = document.getElementById('game-board');
-            if (!container) return;
-
-            const showNamesCheckbox = document.getElementById('show-names-checkbox');
-            const showNames = showNamesCheckbox ? showNamesCheckbox.checked : false;
-            const boardSize = gameData?.boardSize || 64;
-
-            const state = ensureThreeScene(container);
-            const positions = layoutBoardTiles(board, boardSize);
-
-            if (state.boardSize !== boardSize) {
-                buildBoardTiles(positions, boardSize);
-                state.boardSize = boardSize;
-            }
-
-            updatePawns(teams, positions, showNames);
+            const cb = document.getElementById('show-names-checkbox');
+            renderBoard3D(document.getElementById('game-board'), board, teams, {
+                boardSize: gameData?.boardSize || 64, theme: currentTheme(),
+                showNames: cb ? cb.checked : false, userId, teamColors
+            });
+        };
+        const themeSelectHtml = () => `
+            <div class="flex items-center justify-center mt-2 gap-2">
+                <label for="theme-select" class="text-sm font-semibold text-gray-900">🎨 Style du plateau :</label>
+                <select id="theme-select" class="text-sm border border-stone-300 rounded-md p-1 bg-white">${themeOptionsHtml(currentTheme())}</select>
+            </div>`;
+        const bindThemeSelect = () => {
+            const sel = document.getElementById('theme-select');
+            if (!sel) return;
+            sel.onchange = async () => {
+                try { await db.collection('games').doc(gameId).update({ theme: sel.value }); }
+                catch (e) { console.error(e); showMessage("Impossible de changer le style du plateau."); }
+            };
         };
 
         const generateQRCode = (gameUrl) => {
