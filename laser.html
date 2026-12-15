@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Jeu de l'Oie - Tir Laser</title>
     <script src="eps-sdk.js"></script>
+    <script src="carnet-bridge.js"></script>
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- Inclure Firebase Compatibility pour simplifier le code -->
     <script src="https://www.gstatic.com/firebasejs/10.6.0/firebase-app-compat.js"></script>
@@ -319,7 +320,8 @@
                     if (seq !== snapSeq) return; // un snapshot plus récent est arrivé entre-temps
                     gameData = decoded;
                     epsAutoSendIfFinished();
-                    
+                    scheduleCarnetSend();
+
                     const myTeam = gameData.teams.find(t => t.id === userId);
                     if (myTeam && myTeam.penaltyMessage) {
                         showMessage(myTeam.penaltyMessage);
@@ -414,6 +416,128 @@
             if ((gameData.teams || []).some(t => t.position >= boardSize)) { epsAutoSent = true; epsSendResults(true); }
         };
 
+        // ===== Intégration « Carnet de bord EPS » (carnetapp2.vercel.app) — inactive hors de ce carnet =====
+        // Distincte d'EPS Manager ci-dessus : autre plateforme, pont postMessage (carnet-bridge.js).
+        // Priorité à EPS Manager s'il est actif (cas déjà existant) ; sinon on se rabat sur le Carnet de bord EPS.
+        const CARNET_SESSION_PREFIX = 'oie-laser';
+        const CARNET_ACTIVITY_LABEL = 'Tir Laser';
+        // Élèves présents proposés par le Carnet de bord EPS (même forme que epsRosterFor, pour réutiliser
+        // telle quelle la suite du mécanisme existant : gameData.roster + studentId sur chaque membre).
+        const carnetRosterFor = async () => {
+            if (!window.Carnet || !Carnet.embedded) return null;
+            try {
+                const ctx = await Carnet.context();
+                const all = ctx.students || [];
+                const present = ctx.attendanceSaved === false ? all : all.filter(s => s.present === true);
+                return {
+                    source: 'carnet', classId: ctx.class.id, className: ctx.class.name,
+                    absent: all.length - present.length, attendanceSaved: ctx.attendanceSaved,
+                    date: ctx.date, students: present.map(s => ({ id: s.id, name: s.name }))
+                };
+            } catch (e) { console.error('Carnet.context() a échoué', e); return null; }
+        };
+        const carnetStatsFor = (team) => {
+            const hits = team.laserTotalHits || 0, miss = team.laserTotalMisses || 0;
+            const rate = (hits + miss) > 0 ? Math.round(hits / (hits + miss) * 100) : null;
+            return {
+                summary: `${hits}/${hits + miss} LEDs${rate !== null ? ' (' + rate + '%)' : ''}`,
+                details: [
+                    { group: 'Tirs', label: 'LEDs réussies', value: String(hits) },
+                    { group: 'Tirs', label: 'Tentatives', value: String(hits + miss) },
+                    { group: 'Tirs', label: 'Réussite', value: rate === null ? '—' : rate + '%' },
+                ]
+            };
+        };
+        // Reconstruit la séance ENTIÈRE à partir de toutes les équipes à chaque envoi (pas seulement la
+        // dernière saisie), afin qu'un envoi avec le même id remplace proprement le précédent.
+        const carnetEntries = () => {
+            const boardSize = gameData.boardSize || 64;
+            const entries = [];
+            (gameData.teams || []).forEach(team => {
+                const times = team.turnTimes || [];
+                const avgTurnTime = times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : 0;
+                const finished = (team.position || 1) >= boardSize;
+                const stats = carnetStatsFor(team);
+                team.members.forEach((m, idx) => {
+                    if (!m.studentId) return;
+                    const mate = team.members.filter((_, i) => i !== idx).map(x => x.name).join(', ');
+                    entries.push({
+                        studentId: m.studentId,
+                        summary: `${finished ? 'Arrivée' : 'Case ' + team.position + '/' + boardSize} · ${stats.summary}${gameData.status === 'playing' && !finished ? ' · en cours' : ''}`.slice(0, 300),
+                        badges: [finished ? 'Arrivée' : `Case ${team.position}`].slice(0, 6),
+                        details: [
+                            ...stats.details,
+                            { group: 'Équipe', label: 'Équipe', value: team.name },
+                            { group: 'Équipe', label: 'Coéquipier', value: mate || '—' },
+                            { group: 'Équipe', label: 'Case atteinte', value: `${team.position}/${boardSize}` },
+                            { group: 'Équipe', label: 'Pénalités reçues', value: String(team.penaltiesReceived || 0) },
+                            { group: 'Équipe', label: 'Temps moyen par tour (s)', value: String(avgTurnTime) },
+                        ]
+                    });
+                });
+            });
+            return entries;
+        };
+        let carnetSending = false, carnetSendAgain = false, carnetSendTimer = null;
+        const setCarnetStatus = (text) => { const el = document.getElementById('carnet-status-text'); if (el) el.textContent = text; };
+        // Envoi automatique, sans bouton : reconstruit et renvoie la séance complète avec le même id stable
+        // (mon-app-<gameId>), ce qui remplace la version précédente côté carnet au lieu de la dupliquer.
+        const carnetSendNow = async () => {
+            if (!window.Carnet || !Carnet.embedded || !gameData || gameData.teacherId !== userId || !gameData.carnet) return;
+            const entries = carnetEntries();
+            if (!entries.length) return;
+            if (carnetSending) { carnetSendAgain = true; return; }
+            carnetSending = true;
+            try {
+                await Carnet.saveSession({
+                    id: `${CARNET_SESSION_PREFIX}-${gameId}`,
+                    title: `Jeu de l'oie - ${CARNET_ACTIVITY_LABEL}`,
+                    activity: CARNET_ACTIVITY_LABEL,
+                    date: gameData.carnet.date || new Date().toISOString().slice(0, 10),
+                    entries
+                });
+                const time = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+                setCarnetStatus(`✓ Carnet à jour · ${entries.length} élève${entries.length > 1 ? 's' : ''} · ${time}`);
+            } catch (e) {
+                console.error('Carnet: échec de saveSession', e);
+                setCarnetStatus('⚠️ Envoi impossible : ' + e.message);
+            }
+            carnetSending = false;
+            if (carnetSendAgain) { carnetSendAgain = false; scheduleCarnetSend(); }
+        };
+        // Anti-rebond : regroupe les changements rapprochés (plusieurs tirs d'affilée) en un seul envoi.
+        const scheduleCarnetSend = () => {
+            if (!window.Carnet || !Carnet.embedded || !gameData || !gameData.carnet) return;
+            clearTimeout(carnetSendTimer);
+            carnetSendTimer = setTimeout(carnetSendNow, 800);
+        };
+        // « Actualiser l'appel » : ajoute les élèves devenus présents sans jamais retirer des élèves déjà
+        // dans une équipe ni en dupliquer (idempotent, par id du carnet).
+        const carnetRefreshRollCall = async () => {
+            if (!window.Carnet || !Carnet.embedded || !gameData || !gameData.carnet) return;
+            setCarnetStatus('Actualisation de l’appel…');
+            try {
+                const ctx = await Carnet.context();
+                const all = ctx.students || [];
+                const present = ctx.attendanceSaved === false ? all : all.filter(s => s.present === true);
+                const existingIds = new Set((gameData.roster || []).map(r => r.id));
+                const toAdd = present.filter(s => !existingIds.has(s.id));
+                const absent = all.length - present.length;
+                const update = {};
+                if (absent !== gameData.carnet.absent) update['carnet.absent'] = absent;
+                if (toAdd.length) {
+                    const encodedNew = await Promise.all(toAdd.map(async s => ({ id: s.id, name: await encText(s.name) })));
+                    update.roster = firebase.firestore.FieldValue.arrayUnion(...encodedNew);
+                }
+                if (Object.keys(update).length) await db.collection('games').doc(gameId).update(update);
+                setCarnetStatus(toAdd.length ? `Appel actualisé : ${toAdd.length} nouvel(aux) élève(s) proposé(s).` : 'Appel à jour, rien de nouveau.');
+            } catch (e) {
+                console.error('Carnet: actualisation de l’appel impossible', e);
+                setCarnetStatus('⚠️ Actualisation impossible : ' + e.message);
+            }
+        };
+        document.addEventListener('visibilitychange', () => { if (!document.hidden && gameData && gameData.carnet) carnetRefreshRollCall(); });
+
         // Logique du jeu
         const createGame = async () => {
             const boardSize = parseInt(document.getElementById('board-size-select').value, 10);
@@ -431,8 +555,14 @@
                 teacherId: userId,
                 history: [],
             };
-            const roster = epsRosterFor(epsSelectedClassId());
-            if (roster) {
+            const roster = epsRosterFor(epsSelectedClassId()) || await carnetRosterFor();
+            if (roster && roster.source === 'carnet') {
+                newGameData.roster = await Promise.all(roster.students.map(async st => ({ ...st, name: await encText(st.name) })));
+                newGameData.carnet = { classId: roster.classId, className: roster.className, absent: roster.absent, date: roster.date };
+                if (roster.attendanceSaved === false) {
+                    showMessage("⚠️ L'appel du jour n'est pas encore enregistré dans le carnet : tous les élèves sont provisoirement comptés présents.");
+                }
+            } else if (roster) {
                 const f = EPS().focusSession && EPS().focusSession();
                 newGameData.roster = await Promise.all(roster.students.map(async st => ({ ...st, name: await encText(st.name) })));
                 newGameData.eps = { classId: roster.classId, className: roster.className, absent: roster.absent, date: (f && f.date) || EPS().today() };
@@ -989,6 +1119,18 @@
                                     ${gameData.eps ? `<p class="text-sm text-stone-600 mb-3">Classe ${escapeHtml(gameData.eps.className)} : ${(gameData.roster || []).length} élèves proposés, ${gameData.eps.absent} absent(s) non proposé(s).</p>` : ''}
                                     <ul id="teams-list" class="list-disc list-inside space-y-1"></ul>
                                 </div>
+                                ${gameData.carnet ? `<div class="bg-white p-6 rounded-xl shadow-lg w-full mb-6">
+                                    <div class="flex items-center justify-between mb-2">
+                                        <h3 class="text-xl font-bold">Carnet de bord EPS</h3>
+                                        <span class="text-sm text-stone-600">${escapeHtml(gameData.carnet.className)}</span>
+                                    </div>
+                                    <p class="text-sm text-stone-600 mb-3">${(gameData.roster || []).length} élèves proposés, ${gameData.carnet.absent} absent(s) non proposé(s). Les résultats partent automatiquement dans leurs fiches.</p>
+                                    <p id="carnet-status-text" class="text-xs text-stone-500 mb-2" role="status"></p>
+                                    <div class="flex gap-2">
+                                        <button id="carnet-refresh-btn" class="bg-stone-200 hover:bg-stone-300 rounded-lg px-3 py-1 text-sm" type="button">Actualiser l'appel</button>
+                                        <button id="carnet-back-btn" class="bg-stone-200 hover:bg-stone-300 rounded-lg px-3 py-1 text-sm ml-auto" type="button">← Retour au carnet</button>
+                                    </div>
+                                </div>` : ''}
                                 <button id="start-game-btn" class="mt-6 bg-amber-700 hover:bg-amber-600 text-white font-bold py-3 px-6 rounded-lg shadow-xl transition-all transform hover:scale-105 w-full">
                                     Démarrer la partie
                                 </button>
@@ -1008,6 +1150,11 @@
                     bindThemeSelect();
                     renderTeamList(gameData.teams);
                     renderGameBoard(gameData.board, gameData.teams);
+                    if (gameData.carnet) {
+                        document.getElementById('carnet-refresh-btn').onclick = carnetRefreshRollCall;
+                        document.getElementById('carnet-back-btn').onclick = () => Carnet.close();
+                        scheduleCarnetSend();
+                    }
                     break;
                 case 'teacherGame':
                     const teacherTeams = gameData?.teams || [];
@@ -1032,6 +1179,15 @@
                                     <ul id="game-teams-list" class="flex flex-wrap justify-center gap-4"></ul>
                                 </div>
                                 ${gameData && gameData.eps ? `<button id="eps-send-btn" class="mb-2 bg-green-700 hover:bg-green-600 text-white font-bold py-2 px-4 rounded-lg shadow-md w-full">Envoyer le classement au carnet de bord</button>` : ''}
+                                ${gameData && gameData.carnet ? `<div class="bg-white p-4 rounded-xl shadow-lg mb-4">
+                                    <h3 class="text-lg font-bold mb-1">Carnet de bord EPS</h3>
+                                    <p id="carnet-status-text" class="text-xs text-stone-500 mb-2" role="status"></p>
+                                    <div class="flex gap-2">
+                                        <button id="carnet-refresh-btn" class="bg-stone-200 hover:bg-stone-300 rounded-lg px-3 py-1 text-sm" type="button">Actualiser l'appel</button>
+                                        <button id="carnet-resend-btn" class="bg-stone-200 hover:bg-stone-300 rounded-lg px-3 py-1 text-sm" type="button">Renvoyer maintenant</button>
+                                        <button id="carnet-back-btn" class="bg-stone-200 hover:bg-stone-300 rounded-lg px-3 py-1 text-sm ml-auto" type="button">← Retour au carnet</button>
+                                    </div>
+                                </div>` : ''}
                                 <button id="tutorial-btn" class="mt-4 bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 px-4 rounded-lg shadow-md w-full">
                                     📜 Afficher le Tutoriel
                                 </button>
@@ -1045,6 +1201,12 @@
                     document.getElementById('show-names-checkbox').addEventListener('change', () => renderGameBoard(gameData.board, gameData.teams));
                     const epsBtn = document.getElementById('eps-send-btn');
                     if (epsBtn) epsBtn.onclick = () => { const n = epsSendResults((gameData.teams || []).some(t => t.position >= (gameData.boardSize || 64))); showMessage(n ? `Classement envoyé au carnet de bord (${n} élèves).` : 'Aucun résultat à envoyer.'); };
+                    if (gameData && gameData.carnet) {
+                        document.getElementById('carnet-refresh-btn').onclick = carnetRefreshRollCall;
+                        document.getElementById('carnet-resend-btn').onclick = () => carnetSendNow();
+                        document.getElementById('carnet-back-btn').onclick = () => Carnet.close();
+                        scheduleCarnetSend();
+                    }
                     renderGameTeams(teacherTeams);
                     bindThemeSelect();
                     renderGameBoard(teacherBoard, teacherTeams);
